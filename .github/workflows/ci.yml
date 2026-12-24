@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build PanelProbe and axprobe
+        run: swift build --package-path PanelProbe --product axprobe
+
+      - name: PanelProbe core tests
+        run: swift run --package-path PanelProbe PanelProbeCoreTests
+
+      - name: Build PanelHelper
+        run: swift build --package-path PanelHelper
+
+      - name: PanelHelper core tests
+        run: swift run --package-path PanelHelper PanelHelperCoreTests

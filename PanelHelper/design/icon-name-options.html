@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PanelHelper · 图标与命名候选</title>
+<style>
+  :root {
+    --paper: #ecedf5;
+    --card: #ffffff;
+    --ink: #15171d;
+    --muted: #5d6170;
+    --line: #dde0eb;
+    --accent: #ff6b2c;
+    --accent-soft: #fff0e6;
+    --shadow: 0 18px 50px rgba(22, 28, 52, 0.11);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(900px 520px at 8% -8%, rgba(91, 108, 255, 0.17), transparent 62%),
+      radial-gradient(760px 480px at 96% 4%, rgba(255, 107, 44, 0.12), transparent 60%),
+      var(--paper);
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: 132px;
+  }
+  .page { max-width: 1320px; margin: 0 auto; padding: 52px 40px 40px; }
+
+  header.hero { display: grid; grid-template-columns: 1fr auto; gap: 36px; align-items: end; margin-bottom: 46px; }
+  h1 { font-size: clamp(34px, 4.4vw, 54px); line-height: 1.06; letter-spacing: -0.035em; margin: 0 0 16px; font-weight: 800; }
+  .lede { font-size: 16px; line-height: 1.7; color: #474c5c; max-width: 700px; margin: 0; }
+  .brief {
+    width: 300px; background: rgba(255,255,255,0.80); border: 1px solid rgba(24,30,56,0.08);
+    border-radius: 24px; padding: 20px 22px; box-shadow: 0 12px 36px rgba(28, 34, 60, 0.08);
+    backdrop-filter: blur(14px);
+  }
+  .brief h2 { margin: 0 0 12px; font-size: 12px; letter-spacing: 0.12em; color: #5a6076; text-transform: uppercase; font-weight: 750; }
+  .brief p { margin: 0; font-size: 13.5px; line-height: 1.65; color: #3b4050; }
+  .brief .flow { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  .brief .flow span { font-size: 12px; padding: 5px 9px; background: #fff; border: 1px solid var(--line); border-radius: 999px; color: #3c4152; }
+  .brief .flow span.hot { background: var(--accent-soft); border-color: #ffd4bd; color: #b34412; font-weight: 600; }
+
+  .section { margin-top: 42px; }
+  .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 20px; }
+  .section-head h2 { margin: 0; font-size: 25px; letter-spacing: -0.02em; font-weight: 760; }
+  .section-head .kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; color: #5b6077; margin: 0 0 6px; text-transform: uppercase; }
+  .section-head .hint { color: var(--muted); font-size: 13.5px; margin: 0; }
+
+  .icon-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; }
+  .option {
+    appearance: none; text-align: left; font: inherit; color: inherit; cursor: pointer;
+    background: var(--card); border: 1.5px solid var(--line); border-radius: 26px;
+    box-shadow: 0 6px 20px rgba(38, 31, 21, 0.045);
+    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease;
+    position: relative;
+  }
+  .option:hover { transform: translateY(-3px); box-shadow: var(--shadow); border-color: #cbd0e1; }
+  .option:focus-visible { outline: 3px solid rgba(255, 107, 44, 0.55); outline-offset: 3px; }
+  .option[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(255, 107, 44, 0.14), var(--shadow); background: #fffaf7; }
+  .option .picked-mark {
+    position: absolute; top: 14px; right: 14px; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-size: 14px; font-weight: 800;
+    display: grid; place-items: center; opacity: 0; transform: scale(.6); transition: all .16s ease;
+    box-shadow: 0 4px 12px rgba(255, 107, 44, 0.35);
+  }
+  .option[aria-pressed="true"] .picked-mark { opacity: 1; transform: scale(1); }
+
+  .icon-option { padding: 18px 18px 20px; display: flex; flex-direction: column; min-width: 0; }
+  .icon-stage { position: relative; display: grid; place-items: center; padding: 8px 0 18px; }
+  .app-icon { width: min(100%, 162px); aspect-ratio: 1; display: block; filter: drop-shadow(0 16px 22px rgba(30, 24, 16, 0.20)); }
+  .icon-option .num {
+    position: absolute; left: 2px; top: 2px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em;
+    color: #5b6077; background: #f1f3fa; border: 1px solid #dfe2ee; padding: 4px 7px; border-radius: 8px;
+  }
+  .icon-meta { min-width: 0; }
+  .icon-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+  .icon-title-row h3 { margin: 0; font-size: 17px; letter-spacing: -0.01em; font-weight: 720; }
+  .mini-row { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .mini { display: block; border-radius: 22.5%; overflow: hidden; }
+  .mini.m48 { width: 24px; height: 24px; }
+  .mini.m32 { width: 18px; height: 18px; }
+  .mini.m20 { width: 14px; height: 14px; }
+  .icon-desc { margin: 0; font-size: 12.8px; line-height: 1.55; color: var(--muted); }
+
+  .name-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .name-option { padding: 18px 20px; display: flex; align-items: center; gap: 16px; border-radius: 22px; }
+  .name-option .num {
+    width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0;
+    background: #f1f3fa; border: 1px solid #dfe2ee; color: #5b6077; font-weight: 800; font-size: 12px; letter-spacing: .04em;
+  }
+  .option[aria-pressed="true"] .num { background: var(--accent-soft); border-color: #ffd0b8; color: #b34412; }
+  .name-main { min-width: 0; flex: 1; }
+  .name-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 3px; }
+  .name-title h3 { margin: 0; font-size: 22px; font-weight: 780; letter-spacing: -0.02em; }
+  .name-title .en { font-size: 12px; color: #5f6479; font-weight: 650; letter-spacing: 0.04em; }
+  .name-main p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .name-option .picked-mark { top: 50%; margin-top: -13px; }
+
+  .selection-bar {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    width: min(1180px, calc(100vw - 40px)); z-index: 20;
+    background: rgba(23, 24, 27, 0.92); color: #fff; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 24px; padding: 12px 14px 12px 18px;
+    display: flex; align-items: center; gap: 16px;
+    box-shadow: 0 22px 60px rgba(20, 16, 10, 0.32);
+    backdrop-filter: blur(18px);
+  }
+  .selected-preview {
+    width: 54px; height: 54px; flex-shrink: 0; border-radius: 22.5%; overflow: hidden;
+    border: 1px dashed rgba(255,255,255,0.30); display: grid; place-items: center;
+    color: rgba(255,255,255,0.45); font-size: 18px; background: rgba(255,255,255,0.05);
+  }
+  .selected-preview svg { width: 100%; height: 100%; display: block; }
+  .selected-text { min-width: 0; flex: 1; }
+  .selected-text strong { display: block; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .selected-text span { display: block; font-size: 12px; color: rgba(255,255,255,0.55); margin-top: 2px; }
+  .bar-btn {
+    appearance: none; border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
+    border-radius: 14px; padding: 11px 16px; flex-shrink: 0; transition: all .15s ease;
+  }
+  .bar-btn.ghost { background: rgba(255,255,255,0.10); color: rgba(255,255,255,0.82); }
+  .bar-btn.ghost:hover { background: rgba(255,255,255,0.17); }
+  .bar-btn.primary { background: var(--accent); color: #fff; box-shadow: 0 8px 22px rgba(255, 107, 44, 0.32); }
+  .bar-btn.primary:hover { background: #ff7d45; }
+  .bar-btn:disabled { opacity: 0.38; cursor: not-allowed; box-shadow: none; }
+  .toast {
+    position: fixed; left: 50%; bottom: 104px; transform: translate(-50%, 8px);
+    background: #fff; color: var(--ink); padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 650;
+    box-shadow: 0 14px 36px rgba(20, 16, 10, 0.20); opacity: 0; pointer-events: none; transition: all .2s ease; z-index: 30;
+    border: 1px solid var(--line);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  footer.note { margin-top: 46px; color: #5f6479; font-size: 12.5px; line-height: 1.7; display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+
+  @media (max-width: 1180px) { .icon-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 940px) { header.hero { grid-template-columns: 1fr; } .brief { width: 100%; } .icon-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 700px) { .page { padding: 32px 18px 28px; } .icon-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .name-grid { grid-template-columns: 1fr; } .section-head { flex-direction: column; align-items: flex-start; } .selection-bar { gap: 10px; } .bar-btn.ghost { display: none; } }
+  @media (max-width: 440px) { .icon-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<!-- Shared SVG defs & symbols -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- ICON 1 -->
+    <linearGradient id="g1-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5B6CFF"/><stop offset="1" stop-color="#1D38C2"/></linearGradient>
+    <linearGradient id="g1-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFDB70"/><stop offset="1" stop-color="#FFB01F"/></linearGradient>
+    <clipPath id="c1"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh1" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#0C1F70" flood-opacity="0.32"/></filter>
+    <symbol id="icon-1" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c1)">
+        <rect width="1024" height="1024" fill="url(#g1-bg)"/>
+        <circle cx="180" cy="140" r="360" fill="#fff" opacity="0.10"/>
+        <rect x="398" y="168" width="476" height="684" rx="96" fill="#FFFFFF" filter="url(#sh1)"/>
+        <circle cx="468" cy="252" r="14" fill="#C9D4FF"/><circle cx="512" cy="252" r="14" fill="#C9D4FF"/><circle cx="556" cy="252" r="14" fill="#C9D4FF"/>
+        <rect x="454" y="318" width="330" height="24" rx="12" fill="#E7ECFF"/>
+        <rect x="454" y="374" width="238" height="24" rx="12" fill="#E7ECFF"/>
+        <rect x="454" y="430" width="290" height="24" rx="12" fill="#E7ECFF"/>
+        <rect x="440" y="666" width="390" height="112" rx="40" fill="#FFF1D8"/>
+        <g filter="url(#sh1)">
+          <path d="M148 524 h174 q26 0 42 24 l24 32 h262 q58 0 58 58 v214 q0 58 -58 58 H148 q-56 0 -56 -56 V580 q0 -56 56 -56 z" fill="url(#g1-folder)"/>
+        </g>
+        <path d="M332 600 C420 408 606 386 692 520" fill="none" stroke="#FF7A1A" stroke-width="56" stroke-linecap="round" filter="url(#sh1)"/>
+        <path d="M742 590 L650 574 L702 474 Z" fill="#FF7A1A" stroke="#FF7A1A" stroke-width="16" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 2 -->
+    <linearGradient id="g2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB65C"/><stop offset="1" stop-color="#FF6438"/></linearGradient>
+    <linearGradient id="g2-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFDF7"/><stop offset="1" stop-color="#FFE9D2"/></linearGradient>
+    <clipPath id="c2"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh2" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#9C2C05" flood-opacity="0.30"/></filter>
+    <symbol id="icon-2" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c2)">
+        <rect width="1024" height="1024" fill="url(#g2-bg)"/>
+        <circle cx="840" cy="160" r="300" fill="#fff" opacity="0.12"/>
+        <path d="M152 416 h174 q28 0 46 26 l26 38 h282 q64 0 64 64 v216 q0 64 -64 64 H152 q-60 0 -60 -60 V476 q0 -60 60 -60 z" fill="url(#g2-folder)" filter="url(#sh2)"/>
+        <rect x="132" y="548" width="452" height="18" rx="9" fill="#FFD9B8" opacity="0.55"/>
+        <circle cx="734" cy="330" r="164" fill="#FFFFFF" filter="url(#sh2)"/>
+        <path d="M656 332 l52 52 l108 -118" fill="none" stroke="#FF5A22" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 3 -->
+    <linearGradient id="g3-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#25D9B8"/><stop offset="1" stop-color="#06858C"/></linearGradient>
+    <linearGradient id="g3-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE27B"/><stop offset="1" stop-color="#FFB530"/></linearGradient>
+    <clipPath id="c3"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh3" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#045057" flood-opacity="0.32"/></filter>
+    <symbol id="icon-3" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c3)">
+        <rect width="1024" height="1024" fill="url(#g3-bg)"/>
+        <circle cx="160" cy="860" r="340" fill="#fff" opacity="0.09"/>
+        <rect x="132" y="196" width="310" height="310" rx="78" fill="#FFFFFF" filter="url(#sh3)"/>
+        <path d="M206 292 h82 q16 0 26 14 l14 20 h92 q34 0 34 34 v106 q0 34 -34 34 H206 q-34 0 -34 -34 V326 q0 -34 34 -34 z" fill="url(#g3-folder)"/>
+        <rect x="584" y="520" width="310" height="310" rx="78" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="20"/>
+        <rect x="642" y="592" width="190" height="24" rx="12" fill="#FFFFFF" opacity="0.95"/>
+        <rect x="642" y="646" width="140" height="24" rx="12" fill="#FFFFFF" opacity="0.65"/>
+        <rect x="642" y="700" width="166" height="24" rx="12" fill="#FFFFFF" opacity="0.65"/>
+        <path d="M386 552 C494 782 550 420 648 512" fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round" stroke-dasharray="1 52" opacity="0.95"/>
+        <path d="M690 454 L596 500 L664 568 Z" fill="#FFD05A" stroke="#FFD05A" stroke-width="18" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 4 -->
+    <linearGradient id="g4-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7657FF"/><stop offset="1" stop-color="#B24BFF"/></linearGradient>
+    <linearGradient id="g4-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE079"/><stop offset="1" stop-color="#FFB733"/></linearGradient>
+    <clipPath id="c4"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh4" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#3B1082" flood-opacity="0.32"/></filter>
+    <symbol id="icon-4" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c4)">
+        <rect width="1024" height="1024" fill="url(#g4-bg)"/>
+        <circle cx="880" cy="140" r="300" fill="#fff" opacity="0.10"/>
+        <rect x="132" y="246" width="322" height="532" rx="86" fill="#FFFFFF" fill-opacity="0.20" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="14"/>
+        <path d="M198 382 h96 q18 0 30 16 l16 24 h112 q38 0 38 38 v132 q0 38 -38 38 H198 q-36 0 -36 -36 V418 q0 -36 36 -36 z" fill="url(#g4-folder)" filter="url(#sh4)"/>
+        <rect x="570" y="246" width="322" height="532" rx="86" fill="#FFFFFF" filter="url(#sh4)"/>
+        <circle cx="628" cy="320" r="12" fill="#D7C9FF"/><circle cx="668" cy="320" r="12" fill="#D7C9FF"/><circle cx="708" cy="320" r="12" fill="#D7C9FF"/>
+        <rect x="618" y="410" width="224" height="26" rx="13" fill="#E4DAFF"/>
+        <rect x="618" y="468" width="160" height="26" rx="13" fill="#E4DAFF"/>
+        <rect x="600" y="566" width="262" height="104" rx="36" fill="#F1EAFF"/>
+        <path d="M400 512 H556" fill="none" stroke="#FFE066" stroke-width="44" stroke-linecap="round" filter="url(#sh4)"/>
+        <path d="M622 512 L538 460 L538 564 Z" fill="#FFE066" stroke="#FFE066" stroke-width="14" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 5 -->
+    <linearGradient id="g5-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F8F4EA"/><stop offset="1" stop-color="#E5DDCC"/></linearGradient>
+    <clipPath id="c5"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh5" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="20" stdDeviation="20" flood-color="#7B6D54" flood-opacity="0.30"/></filter>
+    <symbol id="icon-5" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c5)">
+        <rect width="1024" height="1024" fill="url(#g5-bg)"/>
+        <circle cx="830" cy="180" r="280" fill="#fff" opacity="0.55"/>
+        <path d="M162 380 h180 q26 0 44 24 l26 34 h286 q60 0 60 60 v238 q0 60 -60 60 H162 q-58 0 -58 -58 V438 q0 -58 58 -58 z" fill="#1B1D21" filter="url(#sh5)"/>
+        <path d="M150 502 h500" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="16" stroke-linecap="round"/>
+        <path d="M388 606 C482 402 654 390 744 522" fill="none" stroke="#FF5A36" stroke-width="58" stroke-linecap="round"/>
+        <path d="M806 596 L706 574 L764 470 Z" fill="#FF5A36" stroke="#FF5A36" stroke-width="16" stroke-linejoin="round"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 6 -->
+    <linearGradient id="g6-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8CAE"/><stop offset="1" stop-color="#F54678"/></linearGradient>
+    <linearGradient id="g6-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFBF4"/><stop offset="1" stop-color="#FFE9DC"/></linearGradient>
+    <clipPath id="c6"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh6" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="22" stdDeviation="22" flood-color="#8F1540" flood-opacity="0.32"/></filter>
+    <symbol id="icon-6" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c6)">
+        <rect width="1024" height="1024" fill="url(#g6-bg)"/>
+        <circle cx="150" cy="180" r="310" fill="#fff" opacity="0.12"/>
+        <path d="M168 524 h174 q26 0 44 24 l26 34 h274 q60 0 60 60 v178 q0 60 -60 60 H168 q-58 0 -58 -58 V580 q0 -56 58 -56 z" fill="url(#g6-folder)" filter="url(#sh6)"/>
+        <path d="M364 514 C398 430 454 384 522 366" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-dasharray="2 34" opacity="0.85"/>
+        <g filter="url(#sh6)">
+          <path d="M446 214 L852 336 L610 424 Z" fill="#FFFFFF"/>
+          <path d="M446 214 L530 566 L610 424 Z" fill="#FFE3EA"/>
+          <path d="M610 424 L852 336 L700 502 Z" fill="#FFF1F4"/>
+        </g>
+        <circle cx="842" cy="558" r="20" fill="#FFFFFF" opacity="0.9"/>
+        <circle cx="868" cy="614" r="10" fill="#FFFFFF" opacity="0.65"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 7 -->
+    <linearGradient id="g7-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101C3F"/><stop offset="1" stop-color="#1E4497"/></linearGradient>
+    <linearGradient id="g7-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD965"/><stop offset="1" stop-color="#FFAD25"/></linearGradient>
+    <clipPath id="c7"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh7" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="28" stdDeviation="28" flood-color="#050B22" flood-opacity="0.48"/></filter>
+    <symbol id="icon-7" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c7)">
+        <rect width="1024" height="1024" fill="url(#g7-bg)"/>
+        <circle cx="790" cy="180" r="360" fill="#3D8BFF" opacity="0.22"/>
+        <rect x="212" y="294" width="628" height="430" rx="98" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="4"/>
+        <rect x="176" y="242" width="636" height="438" rx="98" fill="#F9FBFF" filter="url(#sh7)"/>
+        <path d="M232 354 h80 q16 0 26 14 l14 18 h92 q36 0 36 36 v94 q0 36 -36 36 H232 q-34 0 -34 -34 V388 q0 -34 34 -34 z" fill="url(#g7-folder)"/>
+        <rect x="412" y="336" width="328" height="30" rx="15" fill="#16213C"/>
+        <rect x="412" y="392" width="226" height="24" rx="12" fill="#A8B6DA"/>
+        <rect x="412" y="486" width="164" height="76" rx="38" fill="#FF7A1A"/>
+        <path d="M456 524 l24 24 l50 -52" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="598" y="486" width="138" height="76" rx="38" fill="#E9EEF9"/>
+        <circle cx="667" cy="524" r="12" fill="#B7C2DD"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 8 -->
+    <linearGradient id="g8-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFAB2E"/><stop offset="1" stop-color="#FF4A1F"/></linearGradient>
+    <clipPath id="c8"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh8" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#8C1E00" flood-opacity="0.34"/></filter>
+    <symbol id="icon-8" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c8)">
+        <rect width="1024" height="1024" fill="url(#g8-bg)"/>
+        <circle cx="170" cy="180" r="300" fill="#fff" opacity="0.12"/>
+        <rect x="194" y="300" width="636" height="480" rx="112" fill="#A72B00" opacity="0.40"/>
+        <rect x="194" y="262" width="636" height="480" rx="112" fill="#FFF8EC" filter="url(#sh8)"/>
+        <path d="M734 374 V466 Q734 586 616 586 H464" fill="none" stroke="#FF5A1F" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M344 586 L462 512 L462 660 Z" fill="#FF5A1F" stroke="#FF5A1F" stroke-width="14" stroke-linejoin="round"/>
+        <rect x="260" y="322" width="120" height="16" rx="8" fill="#FFE2C6"/>
+      </g>
+    </symbol>
+
+    <!-- ICON 9 -->
+    <linearGradient id="g9-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2DBCFF"/><stop offset="1" stop-color="#1452D6"/></linearGradient>
+    <linearGradient id="g9-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFDF73"/><stop offset="1" stop-color="#FFAE26"/></linearGradient>
+    <clipPath id="c9"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh9" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#0A2B7A" flood-opacity="0.35"/></filter>
+    <symbol id="icon-9" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c9)">
+        <rect width="1024" height="1024" fill="url(#g9-bg)"/>
+        <circle cx="840" cy="160" r="320" fill="#fff" opacity="0.10"/>
+        <circle cx="512" cy="458" r="286" fill="#FFFFFF" filter="url(#sh9)"/>
+        <circle cx="512" cy="458" r="206" fill="#EAF6FF"/>
+        <path d="M512 278 V306 M692 458 H664 M512 638 V610 M332 458 H360" stroke="#A8D3F4" stroke-width="18" stroke-linecap="round"/>
+        <polygon points="646,336 480,426 556,514" fill="#FF7A1A"/>
+        <polygon points="352,630 468,426 556,514" fill="#1E3E95" opacity="0.90"/>
+        <circle cx="512" cy="458" r="40" fill="#FFFFFF" stroke="#B7DAF5" stroke-width="14"/>
+        <g filter="url(#sh9)">
+          <circle cx="764" cy="754" r="136" fill="#FFFFFF"/>
+          <path d="M700 708 h50 q14 0 24 14 l14 18 h58 q32 0 32 32 v74 q0 32 -32 32 H700 q-30 0 -30 -30 V738 q0 -30 30 -30 z" fill="url(#g9-folder)"/>
+        </g>
+      </g>
+    </symbol>
+
+    <!-- ICON 10 -->
+    <linearGradient id="g10-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E2329"/><stop offset="1" stop-color="#343D47"/></linearGradient>
+    <linearGradient id="g10-folder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE07A"/><stop offset="1" stop-color="#FFB52A"/></linearGradient>
+    <clipPath id="c10"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <filter id="sh10" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="24" stdDeviation="24" flood-color="#000000" flood-opacity="0.45"/></filter>
+    <symbol id="icon-10" viewBox="0 0 1024 1024">
+      <g clip-path="url(#c10)">
+        <rect width="1024" height="1024" fill="url(#g10-bg)"/>
+        <circle cx="860" cy="140" r="280" fill="#C7FF4A" opacity="0.10"/>
+        <path d="M520 294 H728 Q828 294 828 394 V654 Q828 754 728 754 H520" fill="none" stroke="#C7FF4A" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+        <g filter="url(#sh10)">
+          <path d="M146 398 h164 q26 0 42 24 l24 32 h164 q56 0 56 56 v178 q0 56 -56 56 H146 q-54 0 -54 -54 V452 q0 -54 54 -54 z" fill="url(#g10-folder)"/>
+        </g>
+        <rect x="118" y="506" width="388" height="16" rx="8" fill="#FFFFFF" opacity="0.28"/>
+        <path d="M554 500 H604" stroke="#C7FF4A" stroke-width="34" stroke-linecap="round"/>
+        <circle cx="620" cy="500" r="20" fill="#C7FF4A"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="hero">
+    <div>
+      <h1>给 PanelHelper 选个新图标和名字</h1>
+      <p class="lede">它会做什么：上传或打开文件时，桌面轻浮窗问一句「是否跳转到最近访问的路径？」——点“是”文件面板直达，点“否”安静关闭。下面有 10 个图标方向和 10 个短名字，可以自由组合。</p>
+    </div>
+    <aside class="brief">
+      <h2>Design brief</h2>
+      <p>关键词：轻、快、一步到达、原生感、不打扰。图标要在 32px 小尺寸下仍能一眼看懂“文件夹 + 跳转/确认”。</p>
+      <div class="flow">
+        <span>Finder 最近目录</span>
+        <span class="hot">浮窗 是 / 否</span>
+        <span>文件面板直达</span>
+      </div>
+    </aside>
+  </header>
+
+  <section class="section" id="icons">
+    <div class="section-head">
+      <div>
+        <p class="kicker">01 / Icons</p>
+        <h2>10 个图标方向</h2>
+      </div>
+      <p class="hint">点击卡片选图标，卡片右下角带 24 / 18 / 14px 小尺寸预览</p>
+    </div>
+    <div class="icon-grid">
+      <button class="option icon-option" type="button" data-kind="icon" data-id="01" data-name="跃框" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">01</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-1"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>跃框</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-1"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-1"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-1"/></svg></div></div>
+          <p class="icon-desc">蓝底白面板 + 暖黄文件夹，橙色弧箭跃入目标行；最直白地表达“文件夹跳进上传面板”。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="02" data-name="确认徽章" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">02</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-2"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>确认徽章</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-2"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-2"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-2"/></svg></div></div>
+          <p class="icon-desc">暖橙底 + 奶油文件夹 + 白色对勾圆章，突出“先问一句、点是才跳”的确认感。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="03" data-name="路径连线" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">03</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-3"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>路径连线</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-3"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-3"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-3"/></svg></div></div>
+          <p class="icon-desc">薄荷绿两节点 + 点状路径与亮黄指针，表现“最近路径 → 目标面板”的轻连接。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="04" data-name="双窗跃迁" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">04</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-4"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>双窗跃迁</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-4"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-4"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-4"/></svg></div></div>
+          <p class="icon-desc">紫底双卡片 + 亮黄过渡箭头，在两个窗口之间“传递路径”，年轻、动感。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="05" data-name="墨线与橙箭" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">05</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-5"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>墨线与橙箭</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-5"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-5"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-5"/></svg></div></div>
+          <p class="icon-desc">米白纸感 + 墨黑文件夹 + 珊瑚橙粗箭；极简编辑感，小尺寸轮廓最清晰。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="06" data-name="纸飞机" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">06</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-6"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>纸飞机</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-6"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-6"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-6"/></svg></div></div>
+          <p class="icon-desc">珊瑚粉底 + 奶油文件夹与飞出纸飞机，传达“一步起飞 / 快速跳转”的轻快感。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="07" data-name="浮窗提示" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">07</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-7"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>浮窗提示</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-7"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-7"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-7"/></svg></div></div>
+          <p class="icon-desc">深海军蓝玻璃卡片：路径条 + 橙色“是”按钮，最贴近真实浮窗 UI 的具象图标。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="08" data-name="Return 键" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">08</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-8"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>Return 键</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-8"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-8"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-8"/></svg></div></div>
+          <p class="icon-desc">橙红键帽 + 粗 Return 箭头，强调“确认即跳转”的按键动作，功能联想直接。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="09" data-name="指南针" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">09</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-9"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>指南针</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-9"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-9"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-9"/></svg></div></div>
+          <p class="icon-desc">青蓝底 + 白色指南针与文件夹徽章，偏“寻径 / 引路”的工具气质，稳重耐看。</p>
+        </div>
+      </button>
+
+      <button class="option icon-option" type="button" data-kind="icon" data-id="10" data-name="磁吸落点" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <div class="icon-stage"><span class="num">10</span><svg class="app-icon" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-10"/></svg></div>
+        <div class="icon-meta">
+          <div class="icon-title-row"><h3>磁吸落点</h3><div class="mini-row"><svg class="mini m48" viewBox="0 0 1024 1024"><use href="#icon-10"/></svg><svg class="mini m32" viewBox="0 0 1024 1024"><use href="#icon-10"/></svg><svg class="mini m20" viewBox="0 0 1024 1024"><use href="#icon-10"/></svg></div></div>
+          <p class="icon-desc">石墨深色 + 荧光绿目标括号，文件夹滑入就位；偏技术极简，深色 Dock 上很出挑。</p>
+        </div>
+      </button>
+    </div>
+  </section>
+
+  <section class="section" id="names">
+    <div class="section-head">
+      <div>
+        <p class="kicker">02 / Names</p>
+        <h2>10 个短名字</h2>
+      </div>
+      <p class="hint">两字中文，顺口好记；图标与名字可以任意混搭</p>
+    </div>
+    <div class="name-grid">
+      <button class="option name-option" type="button" data-kind="name" data-id="01" data-name="一步" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N01</span>
+        <div class="name-main"><div class="name-title"><h3>一步</h3><span class="en">OneStep</span></div><p>一步到最近目录。利落、动词感强，功能一眼明白。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="02" data-name="轻跳" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N02</span>
+        <div class="name-main"><div class="name-title"><h3>轻跳</h3><span class="en">Hop</span></div><p>轻量弹跳。可爱但不过分幼稚，和浮窗的轻量气质最搭。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="03" data-name="跟手" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N03</span>
+        <div class="name-main"><div class="name-title"><h3>跟手</h3><span class="en">Follow</span></div><p>跟随 Finder 最近访问路径。中文口语感强，像顺手的小工具。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="04" data-name="直达" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N04</span>
+        <div class="name-main"><div class="name-title"><h3>直达</h3><span class="en">Direct</span></div><p>直达目标目录。最直白、功能导向，零学习成本。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="05" data-name="落脚" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N05</span>
+        <div class="name-main"><div class="name-title"><h3>落脚</h3><span class="en">Landing</span></div><p>落点即目录。画面感强，配“磁吸落点/纸飞机”图标很合适。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="06" data-name="就位" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N06</span>
+        <div class="name-main"><div class="name-title"><h3>就位</h3><span class="en">Ready</span></div><p>文件面板就位到路径。短促、有确认感，工具气质干净。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="07" data-name="引路" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N07</span>
+        <div class="name-main"><div class="name-title"><h3>引路</h3><span class="en">Guide</span></div><p>给文件面板引路。温和、工具属性强，和指南针图标呼应。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="08" data-name="回跳" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N08</span>
+        <div class="name-main"><div class="name-title"><h3>回跳</h3><span class="en">BackHop</span></div><p>回到刚才访问的路径。强调“最近 / 回去”的动作感。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="09" data-name="寻径" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N09</span>
+        <div class="name-main"><div class="name-title"><h3>寻径</h3><span class="en">Wayfind</span></div><p>寻找路径。偏设计与工具感，适合配路线/指南针风格。</p></div>
+      </button>
+      <button class="option name-option" type="button" data-kind="name" data-id="10" data-name="最近" aria-pressed="false">
+        <span class="picked-mark">✓</span>
+        <span class="num">N10</span>
+        <div class="name-main"><div class="name-title"><h3>最近</h3><span class="en">Recent</span></div><p>最朴素直白：最近访问的路径。看到名字就懂，无需解释。</p></div>
+      </button>
+    </div>
+  </section>
+
+  <footer class="note">
+    <span>图标为 1024×1024 纯矢量 SVG，选定后可导出 macOS AppIcon 全套尺寸与 .icns；名字可选用中文名 + 英文副名。</span>
+    <span>选好后告诉我编号即可，例如：图标 07 + 名字 02（轻跳）。</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status">已复制选择</div>
+
+<div class="selection-bar" aria-live="polite">
+  <div class="selected-preview" id="selectedPreview">?</div>
+  <div class="selected-text">
+    <strong id="selectionTitle">还没有选择</strong>
+    <span id="selectionSub">点上面的图标和名字卡片预览组合，或直接告诉我编号</span>
+  </div>
+  <button class="bar-btn ghost" id="resetBtn" type="button" disabled>重置</button>
+  <button class="bar-btn primary" id="copyBtn" type="button" disabled>复制选择</button>
+</div>
+
+<script>
+(function () {
+  var state = { icon: null, name: null };
+  var options = Array.prototype.slice.call(document.querySelectorAll('.option'));
+  var preview = document.getElementById('selectedPreview');
+  var titleEl = document.getElementById('selectionTitle');
+  var subEl = document.getElementById('selectionSub');
+  var copyBtn = document.getElementById('copyBtn');
+  var resetBtn = document.getElementById('resetBtn');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+
+  function findOption(kind, id) {
+    return options.find(function (o) { return o.dataset.kind === kind && o.dataset.id === id; });
+  }
+
+  function render() {
+    options.forEach(function (o) {
+      var chosen = state[o.dataset.kind] === o.dataset.id;
+      o.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+    });
+    var iconOpt = state.icon ? findOption('icon', state.icon) : null;
+    var nameOpt = state.name ? findOption('name', state.name) : null;
+    if (iconOpt) {
+      preview.innerHTML = '<svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon-' + parseInt(iconOpt.dataset.id, 10) + '"></use></svg>';
+    } else {
+      preview.textContent = '?';
+    }
+    if (iconOpt || nameOpt) {
+      var parts = [];
+      if (iconOpt) parts.push('图标 ' + iconOpt.dataset.id + '「' + iconOpt.dataset.name + '」');
+      if (nameOpt) parts.push('名字 ' + nameOpt.dataset.id + '「' + nameOpt.dataset.name + '」');
+      titleEl.textContent = parts.join('  +  ');
+      var subs = [];
+      if (!iconOpt) subs.push('再选一个图标');
+      if (!nameOpt) subs.push('再选一个名字');
+      if (!subs.length) subs.push('可以告诉我这组编号，或继续换着看');
+      subEl.textContent = subs.join(' · ');
+    } else {
+      titleEl.textContent = '还没有选择';
+      subEl.textContent = '点上面的图标和名字卡片预览组合，或直接告诉我编号';
+    }
+    copyBtn.disabled = !(iconOpt && nameOpt);
+    resetBtn.disabled = !(iconOpt || nameOpt);
+  }
+
+  options.forEach(function (o) {
+    o.addEventListener('click', function () {
+      var kind = o.dataset.kind;
+      var id = o.dataset.id;
+      state[kind] = state[kind] === id ? null : id;
+      render();
+    });
+  });
+
+  resetBtn.addEventListener('click', function () {
+    state.icon = null;
+    state.name = null;
+    render();
+  });
+
+  copyBtn.addEventListener('click', function () {
+    var iconOpt = findOption('icon', state.icon);
+    var nameOpt = findOption('name', state.name);
+    if (!iconOpt || !nameOpt) return;
+    var text = '图标 ' + iconOpt.dataset.id + '（' + iconOpt.dataset.name + '） + 名字 ' + nameOpt.dataset.id + '（' + nameOpt.dataset.name + '）';
+    function done() {
+      toast.textContent = '已复制：' + text;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 2200);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+    function fallbackCopy() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      done();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

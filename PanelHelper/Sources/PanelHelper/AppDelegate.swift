@@ -1,0 +1,319 @@
+import AppKit
+import ApplicationServices
+import Foundation
+import PanelHelperCore
+import PanelProbeCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let settingsStore = SettingsStore()
+    private var settings = HelperSettings()
+    private var folderResolution = FolderResolution(folderURL: nil, source: .finder, fallback: true, description: "未找到 Finder 窗口")
+    private var folderURL: URL?
+    private var folderResolver: FolderSourceResolver!
+    private let logger = DiagnosticLogger()
+    private let stateWriter = StateSnapshotWriter()
+    private var detector: PanelDetector!
+    private var coordinator: NavigationCoordinator!
+    private var floating: FloatingPanelController!
+    private var statusController: StatusItemController!
+    private var timer: Timer?
+    private var lastSettingsModification: Date?
+    private var lastAction: String?
+    private var lastObservedToken: GenerationToken?
+    private var dismissedTargetByToken: [GenerationToken: String] = [:]
+    private var resolvedTokens: Set<GenerationToken> = []
+    private var failureMessageByToken: [GenerationToken: String] = [:]
+    private var lastPromptVisible = false
+    private var lastPromptTarget: String?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        settings = settingsStore.load()
+        folderResolver = FolderSourceResolver(settingsStore: settingsStore)
+        lastSettingsModification = settingsModificationDate()
+
+        detector = PanelDetector()
+        coordinator = NavigationCoordinator(
+            logger: logger,
+            detailedPaths: { [weak self] in self?.settings.logDetailedPaths ?? false }
+        )
+        floating = FloatingPanelController(
+            onConfirm: { [weak self] in self?.confirmJump() },
+            onDecline: { [weak self] in self?.declineJump() }
+        )
+        statusController = StatusItemController()
+        statusController.onRequestAccessibility = { [weak self] in self?.requestAccessibility() }
+        statusController.onQuit = { NSApp.terminate(nil) }
+
+        detector.onChange = { [weak self] observation in self?.observationChanged(observation) }
+        coordinator.onStateChange = { [weak self] in self?.refreshUI() }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+
+        logger.log(
+            "launch",
+            detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) source=finder fallback=\(folderResolution.fallback) axTrusted=\(AXIsProcessTrusted())"
+        )
+        refreshUI()
+        _ = detector.poll()
+
+        let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(pollTimerFired), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        scheduleOnboardingIfNeeded()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+        logger.log("terminate")
+    }
+
+    @objc private func pollTimerFired() {
+        if let modified = settingsModificationDate(), modified != lastSettingsModification {
+            lastSettingsModification = modified
+            settings = settingsStore.load()
+            refreshUI()
+        }
+        let resolution = folderResolver.resolveFinderLastVisited()
+        if resolution != folderResolution {
+            folderResolution = resolution
+            folderURL = resolution.folderURL
+            logger.log(
+                "finder_path_changed",
+                detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) fallback=\(resolution.fallback)"
+            )
+            refreshUI()
+        }
+        _ = detector.poll()
+    }
+
+    private func scheduleOnboardingIfNeeded() {
+        guard !AXIsProcessTrusted(), !settings.onboardingShown else { return }
+        let timer = Timer(timeInterval: 0.35, target: self, selector: #selector(onboardingTimerFired), userInfo: nil, repeats: false)
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @objc private func onboardingTimerFired() {
+        guard !AXIsProcessTrusted(), !settings.onboardingShown else { return }
+        do {
+            settings = try settingsStore.setOnboardingShown(true)
+            lastSettingsModification = settingsModificationDate()
+        } catch {
+            settings.onboardingShown = true
+        }
+        logger.log("onboarding_prompted")
+        refreshUI()
+        showOnboardingAlert()
+    }
+
+    private func showOnboardingAlert() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "轻跳 需要辅助功能权限"
+        alert.informativeText = "轻跳 只使用辅助功能识别系统打开面板，并在你点击“是”后跳转到最近访问的目录；不需要屏幕录制、输入监控或完全磁盘访问权限。请到 系统设置 → 隐私与安全性 → 辅助功能 中允许 轻跳。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "稍后")
+        if alert.runModal() == .alertFirstButtonReturn {
+            requestAccessibility()
+        }
+    }
+
+    @objc private func screenParametersChanged() {
+        refreshUI()
+    }
+
+    private func settingsModificationDate() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: settingsStore.settingsURL.path))?[.modificationDate] as? Date
+    }
+
+    private func observationChanged(_ observation: PanelObservation?) {
+        if let observation {
+            if observation.token != lastObservedToken {
+                lastObservedToken = observation.token
+                dismissedTargetByToken.removeAll()
+                resolvedTokens.removeAll()
+                failureMessageByToken.removeAll()
+                lastAction = nil
+                lastPromptVisible = false
+                lastPromptTarget = nil
+                if coordinator.lastOutcome != nil || coordinator.lastOutcomeMessage != nil {
+                    coordinator.clearMessage()
+                }
+            }
+            logger.log(
+                "panel_detected",
+                detail: "bundle=\(observation.bundleIdentifier) pid=\(observation.processIdentifier) window=\(observation.windowNumber) dir=\(LogRedactor.path(observation.directory.directoryPath ?? "unknown", detailed: settings.logDetailedPaths))"
+            )
+        } else {
+            logger.log("panel_hidden")
+        }
+        refreshUI()
+    }
+
+    private func confirmJump() {
+        guard !coordinator.isNavigating else { return }
+        guard let observation = detector.current, let folderURL else { return }
+        let token = observation.token
+        if resolvedTokens.contains(token) || coordinator.isTokenConsumed(token) { return }
+        lastAction = "confirm"
+        failureMessageByToken[token] = nil
+        logger.log(
+            "prompt_confirmed",
+            detail: "bundle=\(observation.bundleIdentifier) pid=\(observation.processIdentifier) window=\(observation.windowNumber) folder=\(LogRedactor.path(folderURL.path, detailed: settings.logDetailedPaths))"
+        )
+        let result = coordinator.handleLocateClick(observation: observation, folderURL: folderURL)
+        switch result {
+        case .completed(let outcome):
+            switch outcome.state {
+            case .succeeded, .alreadyAtTarget:
+                resolvedTokens.insert(token)
+                logger.log("prompt_jump_result", detail: "state=\(outcome.state.rawValue)")
+            case .aborted, .unverified:
+                failureMessageByToken[token] = coordinator.lastOutcomeMessage ?? "跳转未完成"
+                logger.log("prompt_jump_result", detail: "state=\(outcome.state.rawValue) reason=\(outcome.reason)")
+            }
+        case .blockedTokenConsumed:
+            resolvedTokens.insert(token)
+            logger.log("prompt_blocked", detail: "reason=token_consumed")
+        case .blockedAlreadyAtTarget:
+            failureMessageByToken[token] = "已在该目录"
+            logger.log("prompt_blocked", detail: "reason=already_at_target")
+        case .blockedEmptyFolder:
+            failureMessageByToken[token] = "目录为空，暂不支持跳转"
+            logger.log("prompt_blocked", detail: "reason=folder_empty")
+        case .blockedPermission:
+            logger.log("prompt_blocked", detail: "reason=permission")
+        case .blockedNoFolder, .blockedNoPanel, .ignoredAlreadyNavigating:
+            break
+        }
+        refreshUI()
+    }
+
+    private func declineJump() {
+        guard let observation = detector.current, let folderURL else { return }
+        let target = canonicalPath(folderURL.path) ?? folderURL.path
+        dismissedTargetByToken[observation.token] = target
+        failureMessageByToken[observation.token] = nil
+        lastAction = "decline"
+        logger.log(
+            "prompt_declined",
+            detail: "bundle=\(observation.bundleIdentifier) pid=\(observation.processIdentifier) window=\(observation.windowNumber) folder=\(LogRedactor.path(folderURL.path, detailed: settings.logDetailedPaths))"
+        )
+        refreshUI()
+    }
+
+    private func requestAccessibility() {
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        let trusted = AXIsProcessTrustedWithOptions(options)
+        if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+        logger.log("accessibility_request", detail: "trusted=\(trusted)")
+        refreshUI()
+    }
+
+    private func makePromptContent() -> ConfirmPromptContent {
+        let trusted = AXIsProcessTrusted()
+        let observation = detector.current
+        let folderCheck = folderURL.map { FolderInspector.inspect($0) } ?? .missing
+        let token = observation?.token
+        let consumed = token.map { coordinator.isTokenConsumed($0) } ?? false
+        let resolvedByOutcome = coordinator.lastOutcome?.state == .succeeded
+        let resolved = resolvedByOutcome || (token.map { resolvedTokens.contains($0) } ?? false)
+        let dismissed = token.flatMap { dismissedTargetByToken[$0] }
+        let failure = token.flatMap { failureMessageByToken[$0] }
+        return ConfirmPromptBuilder.make(
+            observation: observation,
+            folderURL: folderURL,
+            folderCheck: folderCheck,
+            axTrusted: trusted,
+            isNavigating: coordinator.isNavigating,
+            consumedToken: consumed,
+            resolvedToken: resolved,
+            dismissedTargetPath: dismissed,
+            lastFailureMessage: failure
+        )
+    }
+
+    private func refreshUI() {
+        let trusted = AXIsProcessTrusted()
+        let prompt = makePromptContent()
+        floating.update(prompt)
+        statusController.update(axTrusted: trusted)
+
+        let observation = detector.current
+        if prompt.visible {
+            if !lastPromptVisible {
+                logger.log(
+                    "prompt_shown",
+                    detail: "bundle=\(observation?.bundleIdentifier ?? "") pid=\(observation?.processIdentifier ?? -1) window=\(observation?.windowNumber ?? -1) folder=\(LogRedactor.path(prompt.targetPath, detailed: settings.logDetailedPaths)) canConfirm=\(prompt.canConfirm)"
+                )
+            } else if canonicalPath(lastPromptTarget) != canonicalPath(prompt.targetPath) {
+                logger.log(
+                    "prompt_target_changed",
+                    detail: "bundle=\(observation?.bundleIdentifier ?? "") pid=\(observation?.processIdentifier ?? -1) window=\(observation?.windowNumber ?? -1) folder=\(LogRedactor.path(prompt.targetPath, detailed: settings.logDetailedPaths))"
+                )
+            }
+        } else if lastPromptVisible {
+            logger.log("prompt_hidden")
+        }
+        lastPromptVisible = prompt.visible
+        lastPromptTarget = prompt.visible ? prompt.targetPath : nil
+        writeState(prompt: prompt, trusted: trusted)
+    }
+
+    private func canonicalPath(_ path: String?) -> String? {
+        path.map { URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path }
+    }
+
+    private func writeState(prompt: ConfirmPromptContent, trusted: Bool) {
+        let front = LiveFrontmostProvider().frontmost()
+        func rectArray(_ rect: CGRect?) -> [Double]? {
+            guard let rect else { return nil }
+            return [Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height)]
+        }
+        let snapshot = HelperStateSnapshot(
+            helperPID: ProcessInfo.processInfo.processIdentifier,
+            axTrusted: trusted,
+            screenCapturePreflight: CGPreflightScreenCaptureAccess(),
+            frontmostPID: front?.processIdentifier ?? -1,
+            frontmostBundle: front?.bundleIdentifier,
+            helperIsFrontmost: front?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
+            folderPath: folderURL?.path,
+            floatingVisible: prompt.visible && floating.panel.isVisible,
+            floatingFrameTopLeft: rectArray(floating.lastFloatingFrameTopLeft),
+            locateButtonFrameTopLeft: rectArray(floating.lastYesButtonFrameTopLeft),
+            copyButtonFrameTopLeft: rectArray(floating.lastNoButtonFrameTopLeft),
+            statusText: prompt.statusText,
+            canLocate: prompt.canConfirm,
+            isNavigating: coordinator.isNavigating,
+            detectedPanel: detector.current.map { DetectedPanelSnapshot(observation: $0) },
+            lastOutcomeState: coordinator.lastOutcome?.state.rawValue,
+            lastOutcomeReason: coordinator.lastOutcome?.reason,
+            lastAction: lastAction,
+            autoLocateBundleIDs: [],
+            disabledBundleIDs: [],
+            stats: HelperStats(),
+            folderSourceKind: FolderSourceKind.finder.rawValue,
+            folderSourceDescription: folderResolution.description,
+            folderFallback: folderResolution.fallback,
+            loginItemEnabled: false,
+            onboardingShown: settings.onboardingShown,
+            promptVisible: prompt.visible,
+            promptQuestion: prompt.question,
+            promptTargetPath: prompt.visible ? prompt.targetPath : nil,
+            promptTargetFolderName: prompt.visible ? prompt.targetFolderName : nil,
+            promptStatusText: prompt.statusText,
+            promptCanConfirm: prompt.canConfirm,
+            promptCanDismiss: prompt.canDismiss,
+            yesButtonFrameTopLeft: rectArray(floating.lastYesButtonFrameTopLeft),
+            noButtonFrameTopLeft: rectArray(floating.lastNoButtonFrameTopLeft)
+        )
+        stateWriter.write(snapshot)
+    }
+}

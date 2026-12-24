@@ -1,0 +1,895 @@
+import Foundation
+import PanelHelperCore
+import PanelProbeCore
+
+func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+    if try !condition() { throw TestFailure(description: message) }
+}
+
+func expectEqual<T: Equatable>(_ actual: T, _ expected: T, _ message: String) throws {
+    if actual != expected {
+        throw TestFailure(description: "\(message): got \(actual), expected \(expected)")
+    }
+}
+
+struct TestFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
+final class FakeFrontmostProvider: FrontmostProviding {
+    var app: FrontmostApplication?
+    func frontmost() -> FrontmostApplication? { app }
+}
+
+final class FakePanelObserver: PanelObserving {
+    var observation: PanelObservation?
+    var observedCount = 0
+    func observe(frontmostProcessIdentifier: Int32, bundleIdentifier: String) -> PanelObservation? {
+        observedCount += 1
+        return observation
+    }
+}
+
+final class FakeExecutor: NavigationExecuting {
+    var calls: [(observation: PanelObservation, folder: URL)] = []
+    var outcomes: [NavigationOutcome] = []
+    func navigate(observation: PanelObservation, targetFolder: URL) -> NavigationOutcome {
+        calls.append((observation, targetFolder))
+        return outcomes.removeFirst()
+    }
+}
+
+func sampleDirectory(_ path: String, selectedRows: Int = 0) -> ExternalDirectoryEvidence {
+    ExternalDirectoryEvidence.derive(
+        itemURLs: ["\(path)/item.txt"],
+        selectedItemURLs: [],
+        selectedRowCount: selectedRows,
+        rowCount: 1,
+        listViewPresent: true,
+        wherePopupValue: URL(fileURLWithPath: path).lastPathComponent
+    )
+}
+
+func sampleObservation(directoryPath: String = "/tmp/start", tokenNonce: String = "n1") -> PanelObservation {
+    PanelObservation(
+        token: GenerationToken(
+            hostInstanceID: "external:com.apple.TextEdit:boot",
+            processIdentifier: 42,
+            generation: 100,
+            panelNonce: tokenNonce
+        ),
+        bundleIdentifier: "com.apple.TextEdit",
+        processIdentifier: 42,
+        appName: "TextEdit",
+        windowNumber: 100,
+        frame: CGRect(x: 300, y: 200, width: 400, height: 300),
+        directory: sampleDirectory(directoryPath)
+    )
+}
+
+func outcome(_ state: NavigationOutcomeState, _ reason: String = "r") -> NavigationOutcome {
+    NavigationOutcome(
+        state: state,
+        reason: reason,
+        goToPostCount: state == .succeeded || state == .unverified ? 1 : 0,
+        returnDownPostCount: state == .succeeded || state == .unverified ? 1 : 0,
+        returnUpPostCount: state == .succeeded || state == .unverified ? 1 : 0
+    )
+}
+
+@main
+enum PanelHelperCoreTests {
+    static func main() {
+        let tests: [(String, () throws -> Void)] = [
+            ("settings store persists and env overrides folder", testSettings),
+            ("folder inspector distinguishes ok empty missing", testFolderInspector),
+            ("log redactor hides full paths by default", testRedactor),
+            ("floating layout places below and clamps", testLayoutBelow),
+            ("floating layout flips above near bottom", testLayoutAbove),
+            ("floating layout clamps horizontally", testLayoutClamp),
+            ("floating content states", testFloatingContent),
+            ("detector observes arbitrary bundles structurally and deduplicates", testDetector),
+            ("coordinator guards permission folder and target", testCoordinatorGuards),
+            ("coordinator runs executor once and logs redacted", testCoordinatorRun),
+            ("coordinator blocks consumed token with zero execution", testCoordinatorConsumedToken),
+            ("state snapshot round trips and writes", testStateSnapshot),
+            ("settings decode legacy and toggle auto disabled", testSettingsP2),
+            ("detector filters disabled bundles", testDetectorFilter),
+            ("auto locate policy decisions", testAutoPolicy),
+            ("attempted token store persists and caps", testAttemptedStore),
+            ("stats store records and persists", testStatsStore),
+            ("floating layout secondary display and fullscreen", testLayoutMultiScreen),
+            ("symlink and readonly folder handling", testSymlinkReadOnly),
+            ("settings p3 defaults and source/onboarding toggles", testSettingsP3),
+            ("finder path resolver selects deepest directory chain", testFinderPathResolver),
+            ("shared folder bridge publishes and validates directories", testSharedFolderBridge),
+            ("folder source resolver modes and fallback", testFolderSourceResolver),
+            ("login item coordinator toggles and handles failure", testLoginItemCoordinator),
+            ("state snapshot round trips p3 fields", testStateSnapshotP3),
+            ("confirm prompt states and dynamic target", testConfirmPrompt),
+            ("finder last visited resolution has no manual fallback", testFinderLastVisited),
+            ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
+        ]
+        var failures = 0
+        for (name, test) in tests {
+            do {
+                try test()
+                print("PASS \(name)")
+            } catch {
+                failures += 1
+                print("FAIL \(name): \(error)")
+            }
+        }
+        if failures > 0 {
+            print("\(failures) test(s) failed")
+            exit(1)
+        }
+        print("\(tests.count) tests passed")
+    }
+
+    static func testSettings() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-settings-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SettingsStore(directory: root)
+        var settings = store.load()
+        try expect(settings.currentFolderPath == nil, "new settings empty")
+        try expect(!settings.logDetailedPaths, "detailed logging off by default")
+        let target = root.appendingPathComponent("target", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        settings = try store.setCurrentFolder(target)
+        try expectEqual(settings.currentFolderPath, target.standardizedFileURL.resolvingSymlinksInPath().path, "saved folder")
+        try expectEqual(store.load().currentFolderPath, settings.currentFolderPath, "reloaded folder")
+        let override = try store.folderURL(environment: ["PANEL_HELPER_FOLDER": "/tmp/override-folder"])
+        try expectEqual(override?.path, URL(fileURLWithPath: "/tmp/override-folder").standardizedFileURL.resolvingSymlinksInPath().path, "env override")
+        let stored = try store.folderURL(environment: [:])
+        try expectEqual(stored?.path, target.standardizedFileURL.resolvingSymlinksInPath().path, "stored folder")
+    }
+
+    static func testFolderInspector() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-folder-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try expectEqual(FolderInspector.inspect(root), .missing, "missing folder")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try expectEqual(FolderInspector.inspect(root), .empty, "empty folder")
+        FileManager.default.createFile(atPath: root.appendingPathComponent("file.txt").path, contents: Data("x".utf8))
+        try expectEqual(FolderInspector.inspect(root), .ok, "non-empty folder")
+    }
+
+    static func testRedactor() throws {
+        let redacted = LogRedactor.path("/Users/alice/Documents/Project", detailed: false, homeDirectory: "/Users/alice")
+        try expectEqual(redacted, "…/Project", "redacted path keeps only last component")
+        let detailed = LogRedactor.path("/Users/alice/Documents/Project", detailed: true, homeDirectory: "/Users/alice")
+        try expectEqual(detailed, "/Users/alice/Documents/Project", "detailed path unchanged")
+        let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("helper-log-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: logURL) }
+        let logger = DiagnosticLogger(fileURL: logURL)
+        logger.log("panel_detected", detail: "dir=\(LogRedactor.path("/Users/alice/Documents/Project", detailed: false, homeDirectory: "/Users/alice"))")
+        let content = try String(contentsOf: logURL, encoding: .utf8)
+        try expect(content.contains("panel_detected"), "log event written")
+        try expect(content.contains("…/Project"), "redacted path logged")
+        try expect(!content.contains("/Users/alice/Documents/Project"), "full path not logged by default")
+    }
+
+    static func testLayoutBelow() throws {
+        let result = FloatingLayout.place(
+            panelTopLeftFrame: CGRect(x: 300, y: 200, width: 400, height: 300),
+            primaryHeight: 1000,
+            screenFrames: [CGRect(x: 0, y: 0, width: 1000, height: 1000)],
+            visibleFrames: [CGRect(x: 0, y: 0, width: 1000, height: 950)]
+        )
+        let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1000)
+        try expectEqual(topLeft.origin.y, 508, "placed below panel with 8pt gap")
+        try expectEqual(topLeft.origin.x, 310, "centered horizontally")
+        try expectEqual(topLeft.size, FloatingLayout.defaultSize, "default size")
+    }
+
+    static func testLayoutAbove() throws {
+        let result = FloatingLayout.place(
+            panelTopLeftFrame: CGRect(x: 300, y: 700, width: 400, height: 280),
+            primaryHeight: 1000,
+            screenFrames: [CGRect(x: 0, y: 0, width: 1000, height: 1000)],
+            visibleFrames: [CGRect(x: 0, y: 0, width: 1000, height: 950)]
+        )
+        let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1000)
+        try expectEqual(topLeft.origin.y, 608, "flipped above panel when no room below")
+    }
+
+    static func testLayoutClamp() throws {
+        let result = FloatingLayout.place(
+            panelTopLeftFrame: CGRect(x: 800, y: 200, width: 150, height: 300),
+            primaryHeight: 1000,
+            screenFrames: [CGRect(x: 0, y: 0, width: 1000, height: 1000)],
+            visibleFrames: [CGRect(x: 0, y: 0, width: 1000, height: 950)]
+        )
+        let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1000)
+        try expectEqual(topLeft.origin.x, 612, "clamped to visible right margin")
+    }
+
+    static func testFloatingContent() throws {
+        let observation = sampleObservation(directoryPath: "/tmp/start")
+        let target = URL(fileURLWithPath: "/tmp/target")
+        let hidden = FloatingContentBuilder.make(
+            observation: nil, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false, message: nil
+        )
+        try expect(!hidden.visible, "no observation hides floating panel")
+
+        let permission = FloatingContentBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: false, isNavigating: false, message: nil
+        )
+        try expectEqual(permission.statusText, "需要辅助功能权限", "permission guidance")
+        try expect(!permission.canLocate, "cannot locate without permission")
+
+        let noFolder = FloatingContentBuilder.make(
+            observation: observation, folderURL: nil, folderCheck: .missing, axTrusted: true, isNavigating: false, message: nil
+        )
+        try expectEqual(noFolder.statusText, "请先选择当前目录", "no folder status")
+        try expect(!noFolder.canLocate, "cannot locate without folder")
+
+        let empty = FloatingContentBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .empty, axTrusted: true, isNavigating: false, message: nil
+        )
+        try expectEqual(empty.statusText, "目录为空，暂不支持自动定位", "empty folder status")
+        try expect(!empty.canLocate, "empty folder cannot locate")
+        try expect(empty.canCopy, "empty folder can still copy path")
+
+        let ready = FloatingContentBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false, message: nil
+        )
+        try expectEqual(ready.statusText, "可定位", "ready status")
+        try expect(ready.canLocate && ready.canCopy, "ready actions available")
+
+        let atTarget = FloatingContentBuilder.make(
+            observation: sampleObservation(directoryPath: "/tmp/target"),
+            folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false, message: nil
+        )
+        try expectEqual(atTarget.statusText, "已在该目录", "already at target status")
+        try expect(!atTarget.canLocate, "already at target disables locate")
+
+        let navigating = FloatingContentBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: true, message: nil
+        )
+        try expectEqual(navigating.statusText, "定位中…", "navigating status")
+        try expect(!navigating.canLocate && !navigating.canCopy, "actions disabled while navigating")
+
+        let failed = FloatingContentBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false, message: "定位未执行"
+        )
+        try expectEqual(failed.statusText, "定位未执行", "failure message shown")
+        try expect(failed.canLocate, "manual retry still allowed after failure")
+
+        let suppressed = FloatingContentBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false, message: "已定位到此目录", locateSuppressed: true
+        )
+        try expectEqual(suppressed.statusText, "已定位到此目录", "success message shown")
+        try expect(!suppressed.canLocate, "locate suppressed after success for same token")
+    }
+
+    static func testDetector() throws {
+        let frontmost = FakeFrontmostProvider()
+        let observer = FakePanelObserver()
+        let detector = PanelDetector(frontmostProvider: frontmost, observer: observer, helperBundleIdentifier: "com.liuzhon4.hop")
+        var changes: [PanelObservation?] = []
+        detector.onChange = { changes.append($0) }
+        let observation = sampleObservation()
+
+        frontmost.app = FrontmostApplication(processIdentifier: 42, bundleIdentifier: "com.anthropic.claudefordesktop", localizedName: "Claude")
+        observer.observation = observation
+        try expectEqual(detector.poll(), observation, "arbitrary app observation captured structurally")
+        try expectEqual(observer.observedCount, 1, "observer called for arbitrary app")
+        try expectEqual(changes.count, 1, "one change callback")
+        try expectEqual(detector.poll(), observation, "same observation repeated")
+        try expectEqual(changes.count, 1, "duplicate observation does not notify")
+        try expectEqual(observer.observedCount, 2, "observer polls again but change is deduplicated")
+
+        frontmost.app = FrontmostApplication(processIdentifier: 42, bundleIdentifier: "com.liuzhon4.hop", localizedName: "PanelHelper")
+        try expect(detector.poll() == nil, "helper itself ignored")
+        try expectEqual(observer.observedCount, 2, "observer not called for helper")
+        try expectEqual(changes.count, 2, "hide notifies for helper self")
+
+        frontmost.app = FrontmostApplication(processIdentifier: 42, bundleIdentifier: "com.apple.TextEdit", localizedName: "TextEdit")
+        observer.observation = sampleObservation(tokenNonce: "n2")
+        try expectEqual(detector.poll()?.token, sampleObservation(tokenNonce: "n2").token, "new token observation captured")
+        try expectEqual(changes.count, 3, "new token notifies")
+
+        observer.observation = nil
+        try expect(detector.poll() == nil, "panel disappearance clears observation")
+        try expectEqual(changes.count, 4, "hide notifies")
+    }
+
+    static func testCoordinatorGuards() throws {
+        let observation = sampleObservation(directoryPath: "/tmp/start")
+        let target = URL(fileURLWithPath: "/tmp/target")
+
+        let executor = FakeExecutor()
+        var trusted = false
+        let denied = NavigationCoordinator(executor: executor, axTrusted: { trusted })
+        let permission = denied.handleLocateClick(observation: observation, folderURL: target)
+        try expectEqual(permission, .blockedPermission, "permission gate")
+        try expectEqual(executor.calls.count, 0, "no execution without permission")
+
+        trusted = true
+        let noFolder = denied.handleLocateClick(observation: observation, folderURL: nil)
+        try expectEqual(noFolder, .blockedNoFolder, "folder required")
+        try expectEqual(executor.calls.count, 0, "no execution without folder")
+
+        let empty = NavigationCoordinator(executor: executor, axTrusted: { true }, folderChecker: { _ in .empty })
+        let emptyResult = empty.handleLocateClick(observation: observation, folderURL: target)
+        try expectEqual(emptyResult, .blockedEmptyFolder, "empty folder blocked")
+        try expectEqual(executor.calls.count, 0, "no execution for empty folder")
+
+        let atTargetObservation = sampleObservation(directoryPath: "/tmp/target")
+        let atTarget = NavigationCoordinator(executor: executor, axTrusted: { true }, folderChecker: { _ in .ok })
+        let atTargetResult = atTarget.handleLocateClick(observation: atTargetObservation, folderURL: target)
+        try expectEqual(atTargetResult, .blockedAlreadyAtTarget, "alreadyAtTarget blocked")
+        try expectEqual(executor.calls.count, 0, "no execution when already at target")
+
+        let noPanel = atTarget.handleLocateClick(observation: nil, folderURL: target)
+        try expectEqual(noPanel, .blockedNoPanel, "panel required")
+        try expectEqual(executor.calls.count, 0, "no execution without panel")
+    }
+
+    static func testCoordinatorRun() throws {
+        let observation = sampleObservation(directoryPath: "/tmp/start")
+        let target = URL(fileURLWithPath: "/tmp/target")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-coordinator-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let logURL = root.appendingPathComponent("log.txt")
+        let logger = DiagnosticLogger(fileURL: logURL)
+        let executor = FakeExecutor()
+        executor.outcomes = [outcome(.succeeded, "ok")]
+        let coordinator = NavigationCoordinator(
+            executor: executor,
+            axTrusted: { true },
+            folderChecker: { _ in .ok },
+            logger: logger,
+            detailedPaths: { false }
+        )
+        var stateChanges = 0
+        coordinator.onStateChange = { stateChanges += 1 }
+        let result = coordinator.handleLocateClick(observation: observation, folderURL: target)
+        guard case .completed(let navOutcome) = result else {
+            throw TestFailure(description: "expected completed result")
+        }
+        try expectEqual(navOutcome.state, .succeeded, "executor outcome returned")
+        try expectEqual(executor.calls.count, 1, "executor called exactly once")
+        try expectEqual(executor.calls[0].folder.path, target.standardizedFileURL.resolvingSymlinksInPath().path, "canonical target passed")
+        try expectEqual(coordinator.lastOutcomeMessage, "已定位到此目录", "success message")
+        try expect(stateChanges >= 2, "state changes for navigating and completion")
+        try expect(!coordinator.isNavigating, "navigation finished")
+        let logContent = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
+        try expect(logContent.contains("locate_start"), "start logged")
+        try expect(logContent.contains("locate_result"), "result logged")
+        try expect(!logContent.contains("/tmp/target"), "full path redacted by default")
+
+        let failureExecutor = FakeExecutor()
+        failureExecutor.outcomes = [outcome(.unverified, "uncertain")]
+        let failureCoordinator = NavigationCoordinator(executor: failureExecutor, axTrusted: { true }, folderChecker: { _ in .ok })
+        let failureResult = failureCoordinator.handleLocateClick(observation: observation, folderURL: target)
+        guard case .completed = failureResult else {
+            throw TestFailure(description: "expected completed failure outcome")
+        }
+        try expectEqual(failureExecutor.calls.count, 1, "no automatic retry")
+        try expectEqual(failureCoordinator.lastOutcomeMessage, "定位结果无法验证", "unverified message")
+    }
+
+    static func testSettingsP2() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-settings-p2-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let legacy = "{\"currentFolderPath\":\"/tmp/x\",\"logDetailedPaths\":false}"
+        try legacy.write(to: root.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
+        let store = SettingsStore(directory: root)
+        let decoded = store.load()
+        try expectEqual(decoded.currentFolderPath, "/tmp/x", "legacy folder decoded")
+        try expect(decoded.autoLocateBundleIDs.isEmpty, "auto defaults empty")
+        try expect(decoded.disabledBundleIDs.isEmpty, "disabled defaults empty")
+        _ = try store.setAutoLocate(bundleIdentifier: "com.apple.TextEdit", enabled: true)
+        var updated = try store.setAutoLocate(bundleIdentifier: "com.google.Chrome", enabled: true)
+        try expectEqual(updated.autoLocateBundleIDs, ["com.apple.TextEdit", "com.google.Chrome"], "auto list persisted")
+        updated = try store.setDisabled(bundleIdentifier: "com.apple.Safari", disabled: true)
+        try expectEqual(updated.disabledBundleIDs, ["com.apple.Safari"], "disabled list persisted")
+        updated = try store.clearAutoLocate()
+        try expect(updated.autoLocateBundleIDs.isEmpty, "auto cleared")
+        try expectEqual(updated.disabledBundleIDs, ["com.apple.Safari"], "disabled preserved after clear")
+        try expectEqual(updated.currentFolderPath, "/tmp/x", "folder preserved")
+    }
+
+    static func testDetectorFilter() throws {
+        let frontmost = FakeFrontmostProvider()
+        let observer = FakePanelObserver()
+        let detector = PanelDetector(frontmostProvider: frontmost, observer: observer, helperBundleIdentifier: "com.liuzhon4.hop")
+        frontmost.app = FrontmostApplication(processIdentifier: 42, bundleIdentifier: "com.apple.TextEdit", localizedName: "TextEdit")
+        observer.observation = sampleObservation()
+        detector.bundleFilter = { $0 != "com.apple.TextEdit" }
+        try expect(detector.poll() == nil, "disabled bundle ignored")
+        try expectEqual(observer.observedCount, 0, "observer not called for disabled bundle")
+        detector.bundleFilter = { _ in true }
+        try expect(detector.poll() == sampleObservation(), "enabled bundle observed")
+        try expectEqual(observer.observedCount, 1, "observer called once enabled")
+    }
+
+    static func testAutoPolicy() throws {
+        let observation = sampleObservation(directoryPath: "/tmp/start")
+        let folder = URL(fileURLWithPath: "/tmp/target")
+        let tokenKey = AutoLocatePolicy.tokenKey(observation.token)
+        var settings = HelperSettings(autoLocateBundleIDs: ["com.apple.TextEdit"])
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: []), .trigger, "ready triggers")
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: [tokenKey]), .skipAlreadyAttempted, "token attempted once")
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: HelperSettings(), attemptedTokenKeys: []), .skipNotEnabled, "auto opt-in required")
+        settings.disabledBundleIDs = ["com.apple.TextEdit"]
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipAppDisabled, "disabled app skipped")
+        settings.disabledBundleIDs = []
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .ok, axTrusted: false, settings: settings, attemptedTokenKeys: []), .skipPermission, "permission skip")
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: nil, folderCheck: .missing, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipFolderMissing, "missing folder skip")
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .empty, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipFolderEmpty, "empty folder skip")
+        let atTarget = sampleObservation(directoryPath: "/tmp/target")
+        try expectEqual(AutoLocatePolicy.decide(observation: atTarget, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipAlreadyAtTarget, "already at target skip")
+        try expectEqual(AutoLocatePolicy.decide(observation: nil, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipNoPanel, "no panel skip")
+    }
+
+    static func testAttemptedStore() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-attempted-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AttemptedTokenStore(directory: root, maximumCount: 3)
+        let token = sampleObservation().token
+        try expect(!store.contains(token), "token starts unattempted")
+        store.record(token)
+        try expect(store.contains(token), "recorded token found")
+        let reloaded = AttemptedTokenStore(directory: root, maximumCount: 3)
+        try expect(reloaded.contains(token), "persisted across reload")
+        for index in 0..<4 {
+            _ = index
+            let extra = GenerationToken(hostInstanceID: "external:com.apple.TextEdit:boot", processIdentifier: 42, generation: 100 + index, panelNonce: "extra-\(index)")
+            store.record(extra)
+        }
+        try expectEqual(store.allKeys.count, 3, "bounded to maximum")
+        try expect(!store.contains(token), "oldest token evicted")
+    }
+
+    static func testStatsStore() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-stats-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = StatsStore(directory: root)
+        var stats = store.load()
+        try expect(stats.bundles.isEmpty, "stats start empty")
+        stats.recordNavigation(bundleIdentifier: "com.apple.TextEdit", trigger: "manual", state: .succeeded)
+        stats.recordNavigation(bundleIdentifier: "com.apple.TextEdit", trigger: "auto", state: .succeeded)
+        stats.recordNavigation(bundleIdentifier: "com.apple.TextEdit", trigger: "auto", state: .aborted)
+        stats.recordAutoSkip(bundleIdentifier: "com.apple.TextEdit", reason: "already_at_target")
+        stats.recordCopy(bundleIdentifier: "com.apple.TextEdit")
+        store.save(stats)
+        let loaded = store.load()
+        let text = loaded.summaryText()
+        try expect(text.contains("com.apple.TextEdit"), "summary names bundle")
+        try expect(text.contains("手动: 尝试 1 成功 1"), "manual counts")
+        try expect(text.contains("自动: 尝试 2 成功 1"), "auto counts")
+        try expect(text.contains("already_at_target=1"), "skip reason counted")
+        try expect(text.contains("复制路径: 1"), "copy counted")
+    }
+
+    static func testLayoutMultiScreen() throws {
+        let primaryFrame = CGRect(x: 0, y: 0, width: 3440, height: 1440)
+        let primaryVisible = CGRect(x: 0, y: 90, width: 3440, height: 1320)
+        let secondaryFrame = CGRect(x: -3168, y: -93, width: 1728, height: 1117)
+        let secondaryVisible = CGRect(x: -3168, y: -93, width: 1728, height: 1085)
+        let result = FloatingLayout.place(
+            panelTopLeftFrame: CGRect(x: -2744, y: 608, width: 880, height: 448),
+            primaryHeight: 1440,
+            screenFrames: [primaryFrame, secondaryFrame],
+            visibleFrames: [primaryVisible, secondaryVisible]
+        )
+        let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1440)
+        try expectEqual(topLeft.origin.x, -2494, "centered on secondary display")
+        try expectEqual(topLeft.origin.y, 1064, "placed below panel on secondary display")
+        try expectEqual(result.origin.y, 292, "converted to AppKit bottom-left coordinates")
+
+        let fullscreenVisible = secondaryFrame
+        let fullResult = FloatingLayout.place(
+            panelTopLeftFrame: CGRect(x: -2744, y: 608, width: 880, height: 448),
+            primaryHeight: 1440,
+            screenFrames: [primaryFrame, secondaryFrame],
+            visibleFrames: [primaryVisible, fullscreenVisible]
+        )
+        let fullTopLeft = FloatingLayout.topLeftFrame(forAppKit: fullResult, primaryHeight: 1440)
+        try expectEqual(fullTopLeft.origin.y, 1064, "fullscreen visible frame still places below")
+    }
+
+    static func testSymlinkReadOnly() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-paths-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.appendingPathComponent("readonly").path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let realDir = root.appendingPathComponent("目标 目录", isDirectory: true)
+        let readonlyDir = root.appendingPathComponent("readonly", isDirectory: true)
+        let link = root.appendingPathComponent("link-target")
+        try FileManager.default.createDirectory(at: realDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: readonlyDir, withIntermediateDirectories: true)
+        let item = realDir.appendingPathComponent("文件.txt")
+        FileManager.default.createFile(atPath: item.path, contents: Data("x".utf8))
+        FileManager.default.createFile(atPath: readonlyDir.appendingPathComponent("marker.txt").path, contents: Data("x".utf8))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readonlyDir.path)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realDir)
+        try expectEqual(FolderInspector.inspect(link), .ok, "symlink to non-empty folder is ok")
+        try expectEqual(FolderInspector.inspect(readonlyDir), .ok, "readonly non-empty folder is ok")
+        let store = SettingsStore(directory: root.appendingPathComponent("settings", isDirectory: true))
+        let saved = try store.setCurrentFolder(link)
+        try expectEqual(saved.currentFolderPath, realDir.standardizedFileURL.resolvingSymlinksInPath().path, "symlink resolved to canonical target")
+        let observation = sampleObservation(directoryPath: realDir.path)
+        let content = FloatingContentBuilder.make(
+            observation: observation,
+            folderURL: link,
+            folderCheck: .ok,
+            axTrusted: true,
+            isNavigating: false,
+            message: nil
+        )
+        try expectEqual(content.statusText, "已在该目录", "symlink target matches canonical panel directory")
+        try expect(!content.canLocate, "already at target via symlink")
+    }
+
+    static func testCoordinatorConsumedToken() throws {
+        let observation = sampleObservation(directoryPath: "/tmp/start")
+        let target = URL(fileURLWithPath: "/tmp/target")
+        let executor = FakeExecutor()
+        executor.outcomes = [outcome(.succeeded)]
+        let coordinator = NavigationCoordinator(
+            executor: executor,
+            axTrusted: { true },
+            folderChecker: { _ in .ok },
+            tokenConsumed: { _ in true }
+        )
+        try expect(coordinator.isTokenConsumed(observation.token), "consumed token reported")
+        let result = coordinator.handleLocateClick(observation: observation, folderURL: target)
+        try expectEqual(result, .blockedTokenConsumed, "consumed token blocked")
+        try expectEqual(executor.calls.count, 0, "no execution for consumed token")
+        try expectEqual(coordinator.lastOutcome?.state, .aborted, "blocked token outcome aborted")
+        try expectEqual(coordinator.lastOutcomeMessage, "该面板已执行过定位", "blocked message")
+    }
+
+    static func testSettingsP3() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-settings-p3-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try "{\"currentFolderPath\":\"/tmp/x\",\"logDetailedPaths\":false}".write(
+            to: root.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8
+        )
+        let store = SettingsStore(directory: root)
+        let loaded = store.load()
+        try expectEqual(loaded.folderSourceKind, .manual, "legacy source defaults manual")
+        try expect(!loaded.onboardingShown, "onboarding defaults false")
+        var updated = try store.setFolderSourceKind(.finder)
+        try expectEqual(updated.folderSourceKind, .finder, "source persisted")
+        updated = try store.setOnboardingShown(true)
+        try expect(updated.onboardingShown, "onboarding persisted")
+        try expectEqual(updated.currentFolderPath, "/tmp/x", "folder preserved")
+        _ = try store.setAutoLocate(bundleIdentifier: "com.apple.TextEdit", enabled: true)
+        let reloaded = store.load()
+        try expectEqual(reloaded.folderSourceKind, .finder, "source reloaded")
+        try expect(reloaded.onboardingShown, "onboarding reloaded")
+        try expectEqual(reloaded.autoLocateBundleIDs, ["com.apple.TextEdit"], "auto preserved")
+    }
+
+    static func testFinderPathResolver() throws {
+        let chain = ["/Users/alice", "/Users/alice/Documents", "/Users/alice/Documents/Project"]
+        let deepest = FinderPathResolver.deepestDirectoryCandidate(from: chain, isDirectory: { _ in true })
+        try expectEqual(deepest, "/Users/alice/Documents/Project", "deepest prefix chain selected")
+        let mixed = FinderPathResolver.deepestDirectoryCandidate(from: ["/Users/alice", "/Volumes/Other/Project"], isDirectory: { _ in true })
+        try expect(mixed == nil, "unrelated paths rejected")
+        let sameLength = FinderPathResolver.deepestDirectoryCandidate(from: ["/Users/a/x", "/Users/a/y"], isDirectory: { _ in true })
+        try expect(sameLength == nil, "ambiguous same-depth candidates rejected")
+        let filtered = FinderPathResolver.deepestDirectoryCandidate(from: ["/Users/alice", "/Users/alice/file.txt"], isDirectory: { $0 != "/Users/alice/file.txt" })
+        try expectEqual(filtered, "/Users/alice", "non-directory filtered")
+        let empty = FinderPathResolver.deepestDirectoryCandidate(from: [], isDirectory: { _ in true })
+        try expect(empty == nil, "empty list returns nil")
+    }
+
+    static func testSharedFolderBridge() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-shared-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("目标 目录", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("shared-folder.json")
+        let bridge = SharedFolderBridge(fileURL: file)
+        try expect(bridge.currentFolderURL() == nil, "missing bridge returns nil")
+        try bridge.publish(folderPath: folder.path)
+        try expectEqual(bridge.currentFolderURL()?.path, folder.standardizedFileURL.resolvingSymlinksInPath().path, "published folder read back")
+        try Data("not json".utf8).write(to: file)
+        try expect(bridge.currentFolderURL() == nil, "invalid json returns nil")
+        let plainFile = root.appendingPathComponent("file.txt")
+        FileManager.default.createFile(atPath: plainFile.path, contents: Data("x".utf8))
+        try bridge.publish(folderPath: plainFile.path)
+        try expect(bridge.currentFolderURL() == nil, "non-directory rejected")
+        try bridge.publish(folderPath: root.appendingPathComponent("missing").path)
+        try expect(bridge.currentFolderURL() == nil, "missing directory rejected")
+    }
+
+    final class FakeFinderFolderReader: FinderFolderReading {
+        var url: URL?
+        func currentFolderURL() -> URL? { url }
+    }
+
+    static func testFolderSourceResolver() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-resolver-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manual = root.appendingPathComponent("manual", isDirectory: true)
+        let finder = root.appendingPathComponent("finder", isDirectory: true)
+        let shared = root.appendingPathComponent("shared", isDirectory: true)
+        for directory in [manual, finder, shared] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: directory.appendingPathComponent("marker.txt").path, contents: Data("x".utf8))
+        }
+        let settingsStore = SettingsStore(directory: root.appendingPathComponent("settings", isDirectory: true))
+        var settings = try settingsStore.save(HelperSettings(currentFolderPath: manual.path))
+        let finderReader = FakeFinderFolderReader()
+        let sharedBridge = SharedFolderBridge(fileURL: root.appendingPathComponent("shared.json"))
+        let resolver = FolderSourceResolver(settingsStore: settingsStore, finderReader: finderReader, sharedBridge: sharedBridge)
+        let manualResolution = resolver.resolve(settings: settings, environment: [:])
+        try expectEqual(manualResolution.source, .manual, "manual mode source")
+        try expect(!manualResolution.fallback, "manual no fallback")
+        try expectEqual(manualResolution.folderURL?.path, manual.standardizedFileURL.resolvingSymlinksInPath().path, "manual folder")
+        settings.folderSourceKind = .finder
+        let finderFallback = resolver.resolve(settings: settings, environment: [:])
+        try expect(finderFallback.fallback, "finder missing falls back")
+        try expectEqual(finderFallback.folderURL?.path, manual.standardizedFileURL.resolvingSymlinksInPath().path, "fallback manual folder")
+        finderReader.url = finder
+        let finderResolution = resolver.resolve(settings: settings, environment: [:])
+        try expectEqual(finderResolution.source, .finder, "finder source")
+        try expect(!finderResolution.fallback, "finder no fallback")
+        try expectEqual(finderResolution.folderURL?.path, finder.standardizedFileURL.resolvingSymlinksInPath().path, "finder folder")
+        settings.folderSourceKind = .shared
+        let sharedFallback = resolver.resolve(settings: settings, environment: [:])
+        try expect(sharedFallback.fallback, "shared missing falls back")
+        try sharedBridge.publish(folderPath: shared.path)
+        let sharedResolution = resolver.resolve(settings: settings, environment: [:])
+        try expectEqual(sharedResolution.source, .shared, "shared source")
+        try expect(!sharedResolution.fallback, "shared no fallback")
+        try expectEqual(sharedResolution.folderURL?.path, shared.standardizedFileURL.resolvingSymlinksInPath().path, "shared folder")
+    }
+
+    final class FakeLoginItemManager: LoginItemManaging {
+        var isEnabled = false
+        var shouldFail = false
+        var registerCalls = 0
+        var unregisterCalls = 0
+        func register() throws {
+            if shouldFail { throw NSError(domain: "test", code: 1) }
+            registerCalls += 1
+            isEnabled = true
+        }
+        func unregister() throws {
+            if shouldFail { throw NSError(domain: "test", code: 1) }
+            unregisterCalls += 1
+            isEnabled = false
+        }
+    }
+
+    static func testLoginItemCoordinator() throws {
+        let manager = FakeLoginItemManager()
+        let coordinator = LoginItemCoordinator(manager: manager)
+        try expect(!coordinator.isEnabled, "login item defaults disabled")
+        guard case .success(true) = coordinator.toggle() else {
+            throw TestFailure(description: "register toggle should succeed")
+        }
+        try expect(coordinator.isEnabled && manager.registerCalls == 1, "register called")
+        guard case .success(false) = coordinator.toggle() else {
+            throw TestFailure(description: "unregister toggle should succeed")
+        }
+        try expect(!coordinator.isEnabled && manager.unregisterCalls == 1, "unregister called")
+        manager.shouldFail = true
+        guard case .failure = coordinator.toggle() else {
+            throw TestFailure(description: "failed register should return failure")
+        }
+        try expect(!coordinator.isEnabled, "state unchanged after failure")
+    }
+
+    static func testStateSnapshotP3() throws {
+        let snapshot = HelperStateSnapshot(
+            helperPID: 1,
+            axTrusted: true,
+            screenCapturePreflight: false,
+            frontmostPID: 2,
+            frontmostBundle: "com.apple.TextEdit",
+            helperIsFrontmost: false,
+            folderPath: "/tmp/shared",
+            floatingVisible: true,
+            floatingFrameTopLeft: nil,
+            locateButtonFrameTopLeft: nil,
+            copyButtonFrameTopLeft: nil,
+            statusText: "可定位",
+            canLocate: true,
+            isNavigating: false,
+            detectedPanel: nil,
+            lastOutcomeState: nil,
+            lastOutcomeReason: nil,
+            lastAction: nil,
+            folderSourceKind: "shared",
+            folderSourceDescription: "共享文件（文件管理器）",
+            folderFallback: false,
+            loginItemEnabled: false,
+            onboardingShown: true
+        )
+        let decoded = try JSONDecoder().decode(HelperStateSnapshot.self, from: JSONEncoder().encode(snapshot))
+        try expectEqual(decoded.folderSourceKind, "shared", "source kind roundtrip")
+        try expectEqual(decoded.folderSourceDescription, "共享文件（文件管理器）", "source description")
+        try expect(decoded.onboardingShown, "onboarding flag roundtrip")
+        try expect(!decoded.loginItemEnabled, "login item flag roundtrip")
+    }
+
+    static func testConfirmPrompt() throws {
+        let observation = sampleObservation(directoryPath: "/tmp/start")
+        let target = URL(fileURLWithPath: "/tmp/target")
+        let other = URL(fileURLWithPath: "/tmp/other")
+        let question = "是否跳转到最近访问的路径？"
+
+        let noPanel = ConfirmPromptBuilder.make(
+            observation: nil, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(!noPanel.visible, "no panel hides prompt")
+
+        let untrusted = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: false, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(!untrusted.visible, "no permission hides prompt")
+
+        let missing = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: nil, folderCheck: .missing, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(!missing.visible, "missing folder hides prompt")
+
+        let ready = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(ready.visible, "ready prompt visible")
+        try expectEqual(ready.question, question, "prompt question")
+        try expectEqual(ready.targetPath, target.path, "target path")
+        try expectEqual(ready.targetFolderName, "target", "target folder name")
+        try expectEqual(ready.statusText, "", "ready status clean")
+        try expect(ready.canConfirm && ready.canDismiss, "yes and no enabled")
+
+        let dismissedSame = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: "/tmp/target", lastFailureMessage: nil
+        )
+        try expect(!dismissedSame.visible, "declined target stays hidden for same token/path")
+
+        let dynamicTarget = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: other, folderCheck: .ok, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: "/tmp/target", lastFailureMessage: nil
+        )
+        try expect(dynamicTarget.visible, "changed Finder path re-prompts after dismissal")
+        try expectEqual(dynamicTarget.targetPath, other.path, "dynamic target path updated")
+
+        for (consumed, resolved) in [(true, false), (false, true)] {
+            let suppressed = ConfirmPromptBuilder.make(
+                observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
+                consumedToken: consumed, resolvedToken: resolved, dismissedTargetPath: nil, lastFailureMessage: nil
+            )
+            try expect(!suppressed.visible, "consumed/resolved token hides prompt")
+        }
+
+        let navigating = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: true,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(navigating.visible && !navigating.canConfirm && !navigating.canDismiss, "navigating disables buttons")
+        try expectEqual(navigating.statusText, "跳转中…", "navigating status")
+
+        let empty = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .empty, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(empty.visible && !empty.canConfirm && empty.canDismiss, "empty folder prompt non-actionable")
+        try expectEqual(empty.statusText, "目录为空，暂不支持跳转", "empty folder status")
+
+        let atTarget = ConfirmPromptBuilder.make(
+            observation: sampleObservation(directoryPath: "/tmp/target"), folderURL: target, folderCheck: .ok,
+            axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
+            dismissedTargetPath: nil, lastFailureMessage: nil
+        )
+        try expect(atTarget.visible && !atTarget.canConfirm && atTarget.canDismiss, "already at target prompt non-actionable")
+        try expectEqual(atTarget.statusText, "当前已在目标目录", "already at target status")
+
+        let failed = ConfirmPromptBuilder.make(
+            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: "定位未执行"
+        )
+        try expect(failed.visible && !failed.canConfirm && failed.canDismiss, "failure prompt non-actionable")
+        try expectEqual(failed.statusText, "定位未执行", "failure status shown")
+    }
+
+    static func testFinderLastVisited() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-last-visited-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("visited", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let settingsStore = SettingsStore(directory: root.appendingPathComponent("settings", isDirectory: true))
+        let finderReader = FakeFinderFolderReader()
+        let resolver = FolderSourceResolver(settingsStore: settingsStore, finderReader: finderReader)
+        let missing = resolver.resolveFinderLastVisited()
+        try expect(missing.fallback && missing.folderURL == nil, "no Finder window gives nil target without manual fallback")
+        try expectEqual(missing.source, .finder, "missing source remains finder")
+        finderReader.url = folder
+        let present = resolver.resolveFinderLastVisited()
+        try expect(!present.fallback, "Finder window gives non-fallback target")
+        try expectEqual(present.folderURL?.path, folder.standardizedFileURL.resolvingSymlinksInPath().path, "Finder folder path")
+        try expectEqual(present.description, "Finder 最后访问", "Finder description")
+    }
+
+    static func testStateSnapshotPrompt() throws {
+        let snapshot = HelperStateSnapshot(
+            helperPID: 1,
+            axTrusted: true,
+            screenCapturePreflight: false,
+            frontmostPID: 2,
+            frontmostBundle: "com.apple.TextEdit",
+            helperIsFrontmost: false,
+            folderPath: "/tmp/visited",
+            floatingVisible: true,
+            floatingFrameTopLeft: [1, 2, 380, 84],
+            locateButtonFrameTopLeft: [260, 60, 56, 22],
+            copyButtonFrameTopLeft: [324, 60, 56, 22],
+            statusText: "",
+            canLocate: true,
+            isNavigating: false,
+            detectedPanel: nil,
+            lastOutcomeState: nil,
+            lastOutcomeReason: nil,
+            lastAction: nil,
+            promptVisible: true,
+            promptQuestion: "是否跳转到最近访问的路径？",
+            promptTargetPath: "/tmp/visited",
+            promptTargetFolderName: "visited",
+            promptStatusText: "",
+            promptCanConfirm: true,
+            promptCanDismiss: true,
+            yesButtonFrameTopLeft: [260, 60, 56, 22],
+            noButtonFrameTopLeft: [324, 60, 56, 22]
+        )
+        let decoded = try JSONDecoder().decode(HelperStateSnapshot.self, from: JSONEncoder().encode(snapshot))
+        try expect(decoded.promptVisible, "prompt visible roundtrip")
+        try expectEqual(decoded.promptQuestion, "是否跳转到最近访问的路径？", "prompt question roundtrip")
+        try expectEqual(decoded.promptTargetPath, "/tmp/visited", "prompt target roundtrip")
+        try expectEqual(decoded.yesButtonFrameTopLeft, [260, 60, 56, 22], "yes button frame roundtrip")
+        try expectEqual(decoded.noButtonFrameTopLeft, [324, 60, 56, 22], "no button frame roundtrip")
+    }
+
+    static func testStateSnapshot() throws {
+        let observation = sampleObservation()
+        let snapshot = HelperStateSnapshot(
+            helperPID: 123,
+            axTrusted: true,
+            screenCapturePreflight: false,
+            frontmostPID: 42,
+            frontmostBundle: "com.apple.TextEdit",
+            helperIsFrontmost: false,
+            folderPath: "/tmp/target",
+            floatingVisible: true,
+            floatingFrameTopLeft: [1, 2, 3, 4],
+            locateButtonFrameTopLeft: [5, 6, 7, 8],
+            copyButtonFrameTopLeft: [9, 10, 11, 12],
+            statusText: "可定位",
+            canLocate: true,
+            isNavigating: false,
+            detectedPanel: DetectedPanelSnapshot(observation: observation),
+            lastOutcomeState: "succeeded",
+            lastOutcomeReason: "ok",
+            lastAction: "locate"
+        )
+        let data = try JSONEncoder().encode(snapshot)
+        let decoded = try JSONDecoder().decode(HelperStateSnapshot.self, from: data)
+        try expectEqual(decoded.helperPID, 123, "snapshot roundtrip")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("helper-state-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("state.json")
+        StateSnapshotWriter(fileURL: fileURL).write(snapshot)
+        let written = try JSONDecoder().decode(HelperStateSnapshot.self, from: Data(contentsOf: fileURL))
+        try expectEqual(written.folderPath, "/tmp/target", "snapshot written")
+        try expectEqual(written.detectedPanel?.windowNumber, 100, "panel snapshot written")
+    }
+}

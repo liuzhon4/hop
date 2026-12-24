@@ -1,0 +1,55 @@
+name: 问题反馈 / Bug report
+description: 报告一个可复现的问题 / Report a reproducible problem
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请确认已授予「辅助功能」权限，并检查 `~/Library/Logs/PanelHelper/panel-helper.log`。
+        Please make sure Accessibility permission is granted and check `~/Library/Logs/PanelHelper/panel-helper.log` first.
+  - type: input
+    id: hop-version
+    attributes:
+      label: 轻跳版本 / Hop version
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本与架构 / macOS version & arch
+      placeholder: "macOS 27.3 (26C62), arm64"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: 出现问题的 App / 文件面板
+      placeholder: "TextEdit ⌘O / Chrome 上传 / Safari 上传 / Claude / Kimi / 其他"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为 / Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为 / Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志 / Relevant logs (optional)
+      description: 日志路径默认已脱敏，请确认不包含敏感信息。
+      render: text

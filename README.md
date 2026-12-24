@@ -1,1 +1,130 @@
-# hop
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="轻跳 Hop 图标">
+</p>
+
+<h1 align="center">轻跳 Hop</h1>
+
+<p align="center">在 macOS 原生文件选择面板里，一键跳到 Finder 最近访问的文件夹。</p>
+
+<p align="center">
+  <a href="https://github.com/liuzhon4/hop/releases/latest"><img src="https://img.shields.io/github/v/release/liuzhon4/hop?label=release" alt="Latest release"></a>
+  <a href="https://github.com/liuzhon4/hop/releases"><img src="https://img.shields.io/github/downloads/liuzhon4/hop/total" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&logoColor=white" alt="macOS 14+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
+</p>
+
+## 为什么会有轻跳
+
+上传文件、⌘O 打开文件时，macOS 会弹出一个文件选择面板。它通常停在上次用过的目录，而你要找的文件往往就在刚才 Finder 里看的那个文件夹。于是你得在面板里一层层点回去。
+
+**轻跳**是一个常驻菜单栏的小助手（不占 Dock、不抢焦点）。当支持的原生“打开”文件面板出现时，它会浮出一个小窗，只问一句：
+
+> **是否跳转到最近访问的路径？**（显示 Finder 最后活动窗口/标签页所在的目录）
+
+- 点 **是**：文件面板自动跳到该目录，不选中文件、不点击“打开/上传”、不改变前台 App。
+- 点 **否**：只关闭本次提示，面板保持原样。
+
+## 功能
+
+- **一次点击**：把“在面板里翻目录”变成一次确认。
+- **通用结构识别**：不维护 App 白名单，支持所有暴露标准 macOS 原生 `open-panel` 结构的 App。
+- **跟随 Finder**：以 Finder 最后活动的窗口或标签页为准；上传面板开着时切到 Finder 换目录再切回来，提示会自动更新为新路径（之前点过“否”，路径变化后也会重新提示）。
+- **每个面板只提示一次、最多跳一次**：同一面板不会重复跳转。
+- **安全失败（fail-closed）**：Save 面板、自定义文件选择器、多面板、快照截断、无法匹配窗口或拿不到目录证据的面板一律不提示、不发按键；目标目录为空或没有 Finder 窗口时不提示跳转；当前已在目标目录时只提示“已在该目录”。
+- **纯本地**：只用公开的 Accessibility / CoreGraphics API；不需要屏幕录制、输入监控、完全磁盘访问或 Apple Events；不联网、无遥测。
+
+## 下载安装
+
+### 从 Releases 下载
+
+前往 **[Releases](https://github.com/liuzhon4/hop/releases/latest)** 下载 `Hop-*.zip`，解压后把 `轻跳.app` 拖到“应用程序”文件夹。
+
+> 目前的发布包是 **ad-hoc 签名**的开发版（没有 Apple Developer ID，未公证）。首次打开请右键 `轻跳.app` → **打开**；如果仍被系统拦截，可在终端执行：
+>
+> ```bash
+> xattr -dr com.apple.quarantine /Applications/轻跳.app
+> ```
+
+### 从源码构建
+
+环境要求：macOS 14 及以上、Swift 6（Xcode 16 或对应的 Command Line Tools）。
+
+```bash
+./PanelHelper/scripts/build.sh
+open PanelHelper/build/轻跳.app
+```
+
+首次启动（未授权时）会弹出一次辅助功能权限引导：到 **系统设置 → 隐私与安全性 → 辅助功能** 勾选 `轻跳`。授权后如未生效，从菜单栏退出再打开一次。未授权时不会检测面板、不会显示浮窗、不会发送任何按键。
+
+## 使用
+
+1. 在 Finder 里打开你要上传/打开文件所在的文件夹（可切换窗口或标签页，最后活动的为准）。
+2. 在目标 App 中打开原生文件选择面板（如 TextEdit `⌘O`、Chrome/Safari 的上传按钮）。
+3. 浮窗显示目标路径并询问“是否跳转到最近访问的路径？”，点击 **是** 或 **否**。
+4. 想换目录：保持面板打开，切到 Finder 浏览到新文件夹，再切回面板；提示路径会自动更新，点 **是** 即可。
+
+菜单栏图标仅保留两个入口：**辅助功能权限** 与 **退出 轻跳**。
+
+## 支持范围
+
+- **已实测**：TextEdit、Chrome、Safari、Claude、Kimi（Electron，由系统 `Open and Save Panel Service` 后台渲染，但宿主 AX 暴露标准面板代理）。
+- **结构识别条件**：唯一 `AXWindow`/`AXSheet` 且 identifier = `open-panel`；包含原生 Cancel/Open（或中文“取消/打开”）按钮对；`ListView` 文件行 `AXURL` 可证明目录一致；无选中行；AX 面板 frame 与目标 App 的 `CGWindow` 唯一匹配；前台 PID/bundle 与 token 一致。
+- **不提示/不跳转**：Save 面板、自定义文件选择器、多面板/截断快照、无法匹配窗口或无目录证据的面板；空目录；无 Finder 窗口。当前已在目标目录时仅显示“已在该目录”。
+
+## 权限与隐私
+
+- 仅申请 **辅助功能（Accessibility）** 权限；不申请屏幕录制、输入监控、完全磁盘访问或 Apple Events。
+- 无网络代码、无遥测、无自动更新。
+- 只有在你点击 **是** 之后才发送导航按键（`⌘⇧G` → 写入路径 → `Return`）。
+- 日志中的路径默认脱敏（只保留最后一级目录名）；详细路径默认不记录。
+- 详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+
+## 已知限制
+
+- 仅在 macOS 27.3（Build 26C62）arm64 上实测；最低支持 macOS 14。
+- 仅支持暴露标准原生 `open-panel` 结构的 App，其他形态的面板会安全失败（不提示）。
+- 切到 Finder 时浮窗暂时隐藏，回到上传面板后显示同步后的最新路径；Finder 跨屏独立 Space、Stage Manager、全屏未单独验证。
+- 从 Finder 切回后若极快（约 100ms 内）点击“是”，Safari 可能尚未准备好接收快捷键而 fail-closed 显示“定位未执行”；已消费的面板不重试，重开面板即可。
+- Claude 的面板由系统 `Open and Save Panel Service` 后台渲染，依赖 AppKit 在宿主进程提供的标准 AX 代理；其他不提供宿主代理的进程外面板需另行评估。
+- 精简 UI 已移除旧版的手动目录、共享文件来源、逐 App 自动模式、停用列表、统计、登录项、复制路径菜单；底层安全核心保留。
+
+## 项目结构
+
+```
+hop/
+├── PanelHelper/     # macOS App（Swift Package）：菜单栏助手、浮窗 UI、面板检测与导航协调
+├── PanelProbe/      # 核心库 + 探针（Swift Package）：AX 读取、面板分类、导航安全核心、PanelHost / axprobe
+├── docs/            # 架构、隐私、发布流程与 Release 说明
+├── dist/            # 本地构建的发布产物（未纳入 Git）
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── SECURITY.md
+└── LICENSE
+```
+
+更多细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 开发与测试
+
+```bash
+# PanelHelper 核心测试（28 项）
+swift run --package-path PanelHelper PanelHelperCoreTests
+
+# PanelProbe 核心测试（159 项）：先构建测试所需的 axprobe
+swift build --package-path PanelProbe --product axprobe
+swift run --package-path PanelProbe PanelProbeCoreTests
+```
+
+> 单元测试是纯逻辑测试，不会触碰真实 UI。端到端集成测试（`PanelHelper/scripts/run-simple-confirm-integration.py` 等）会启动真实 App、打开 TextEdit / Chrome / Safari 面板，需要辅助功能权限，跑之前请先阅读脚本头部注释。
+
+## 参与贡献
+
+欢迎提 Issue 和 PR，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。安全相关问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 liuzhon4

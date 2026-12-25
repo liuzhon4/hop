@@ -107,7 +107,7 @@ enum PanelHelperCoreTests {
             ("login item coordinator toggles and handles failure", testLoginItemCoordinator),
             ("state snapshot round trips p3 fields", testStateSnapshotP3),
             ("confirm prompt states and dynamic target", testConfirmPrompt),
-            ("finder last visited resolution has no manual fallback", testFinderLastVisited),
+            ("finder target resolution returns all windows", testFinderTargets),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
         var failures = 0
@@ -583,6 +583,16 @@ enum PanelHelperCoreTests {
         try expectEqual(filtered, "/Users/alice", "non-directory filtered")
         let empty = FinderPathResolver.deepestDirectoryCandidate(from: [], isDirectory: { _ in true })
         try expect(empty == nil, "empty list returns nil")
+        let tmpDir = URL(fileURLWithPath: "/tmp/hop-resolve-\(UUID().uuidString)", isDirectory: true)
+        let subDir = tmpDir.appendingPathComponent("Sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let realpaths = ["/", "/private", "/tmp", tmpDir.path, subDir.path]
+        let tmpChain = FinderPathResolver.deepestDirectoryCandidate(from: realpaths, isDirectory: { path in
+            var isDirectory = ObjCBool(false)
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+        })
+        try expect(tmpChain?.hasSuffix("/Sub") == true, "symlinked /tmp breadcrumb chain resolves")
     }
 
     static func testSharedFolderBridge() throws {
@@ -606,8 +616,8 @@ enum PanelHelperCoreTests {
     }
 
     final class FakeFinderFolderReader: FinderFolderReading {
-        var url: URL?
-        func currentFolderURL() -> URL? { url }
+        var urls: [URL] = []
+        func folderURLs() -> [URL] { urls }
     }
 
     static func testFolderSourceResolver() throws {
@@ -633,7 +643,7 @@ enum PanelHelperCoreTests {
         let finderFallback = resolver.resolve(settings: settings, environment: [:])
         try expect(finderFallback.fallback, "finder missing falls back")
         try expectEqual(finderFallback.folderURL?.path, manual.standardizedFileURL.resolvingSymlinksInPath().path, "fallback manual folder")
-        finderReader.url = finder
+        finderReader.urls = [finder]
         let finderResolution = resolver.resolve(settings: settings, environment: [:])
         try expectEqual(finderResolution.source, .finder, "finder source")
         try expect(!finderResolution.fallback, "finder no fallback")
@@ -718,107 +728,153 @@ enum PanelHelperCoreTests {
     }
 
     static func testConfirmPrompt() throws {
+        func target(_ path: String, state: ConfirmTargetState = .ready) -> ConfirmTarget {
+            ConfirmTarget(path: path, folderName: URL(fileURLWithPath: path).lastPathComponent, state: state)
+        }
         let observation = sampleObservation(directoryPath: "/tmp/start")
-        let target = URL(fileURLWithPath: "/tmp/target")
-        let other = URL(fileURLWithPath: "/tmp/other")
+        let targetPath = "/tmp/target"
+        let otherPath = "/tmp/other"
+        let readyOne = target(targetPath)
+        let readyOther = target(otherPath)
         let question = "是否跳转到最近访问的路径？"
 
         let noPanel = ConfirmPromptBuilder.make(
-            observation: nil, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+            observation: nil, targets: [readyOne], selectedPath: targetPath, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
         try expect(!noPanel.visible, "no panel hides prompt")
 
         let untrusted = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: false, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+            observation: observation, targets: [readyOne], selectedPath: targetPath, axTrusted: false, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
         try expect(!untrusted.visible, "no permission hides prompt")
 
         let missing = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: nil, folderCheck: .missing, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+            observation: observation, targets: [], selectedPath: nil, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
-        try expect(!missing.visible, "missing folder hides prompt")
+        try expect(!missing.visible, "no targets hides prompt")
 
         let ready = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+            observation: observation, targets: [readyOne], selectedPath: targetPath, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
         try expect(ready.visible, "ready prompt visible")
         try expectEqual(ready.question, question, "prompt question")
-        try expectEqual(ready.targetPath, target.path, "target path")
+        try expectEqual(ready.targetPath, targetPath, "target path")
         try expectEqual(ready.targetFolderName, "target", "target folder name")
+        try expectEqual(ready.targets, [readyOne], "single target list")
         try expectEqual(ready.statusText, "", "ready status clean")
         try expect(ready.canConfirm && ready.canDismiss, "yes and no enabled")
 
-        let dismissedSame = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: "/tmp/target", lastFailureMessage: nil
+        let multi = ConfirmPromptBuilder.make(
+            observation: observation, targets: [readyOne, readyOther], selectedPath: otherPath, axTrusted: true,
+            isNavigating: false, consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil,
+            lastFailureMessage: nil
         )
-        try expect(!dismissedSame.visible, "declined target stays hidden for same token/path")
+        try expect(multi.visible, "multi-target prompt visible")
+        try expectEqual(multi.targets.count, 2, "all targets exposed")
+        try expectEqual(multi.targetPath, otherPath, "selected target path")
+        try expectEqual(multi.targetFolderName, "other", "selected target name")
+        try expect(multi.canConfirm, "selected ready target confirmable")
+
+        let unknownSelection = ConfirmPromptBuilder.make(
+            observation: observation, targets: [readyOne, readyOther], selectedPath: "/tmp/not-in-list", axTrusted: true,
+            isNavigating: false, consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil,
+            lastFailureMessage: nil
+        )
+        try expectEqual(unknownSelection.targetPath, targetPath, "unknown selection falls back to first target")
+
+        let signature = ConfirmPromptBuilder.candidatesSignature(for: [targetPath])
+        let dismissedSame = ConfirmPromptBuilder.make(
+            observation: observation, targets: [readyOne], selectedPath: targetPath, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetsSignature: signature, lastFailureMessage: nil
+        )
+        try expect(!dismissedSame.visible, "declined candidates stay hidden for same set")
 
         let dynamicTarget = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: other, folderCheck: .ok, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: "/tmp/target", lastFailureMessage: nil
+            observation: observation, targets: [readyOne, readyOther], selectedPath: targetPath, axTrusted: true,
+            isNavigating: false, consumedToken: false, resolvedToken: false, dismissedTargetsSignature: signature,
+            lastFailureMessage: nil
         )
-        try expect(dynamicTarget.visible, "changed Finder path re-prompts after dismissal")
-        try expectEqual(dynamicTarget.targetPath, other.path, "dynamic target path updated")
+        try expect(dynamicTarget.visible, "changed candidate set re-prompts after dismissal")
+        try expectEqual(
+            ConfirmPromptBuilder.candidatesSignature(for: [targetPath, otherPath]),
+            ConfirmPromptBuilder.candidatesSignature(for: [otherPath, targetPath]),
+            "signature ignores order"
+        )
 
         for (consumed, resolved) in [(true, false), (false, true)] {
             let suppressed = ConfirmPromptBuilder.make(
-                observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
-                consumedToken: consumed, resolvedToken: resolved, dismissedTargetPath: nil, lastFailureMessage: nil
+                observation: observation, targets: [readyOne], selectedPath: targetPath, axTrusted: true, isNavigating: false,
+                consumedToken: consumed, resolvedToken: resolved, dismissedTargetsSignature: nil, lastFailureMessage: nil
             )
             try expect(!suppressed.visible, "consumed/resolved token hides prompt")
         }
 
         let navigating = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: true,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+            observation: observation, targets: [readyOne, readyOther], selectedPath: targetPath, axTrusted: true,
+            isNavigating: true, consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil,
+            lastFailureMessage: nil
         )
         try expect(navigating.visible && !navigating.canConfirm && !navigating.canDismiss, "navigating disables buttons")
         try expectEqual(navigating.statusText, "跳转中…", "navigating status")
+        try expectEqual(navigating.targets.count, 2, "targets kept while navigating")
 
-        let empty = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: target, folderCheck: .empty, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: nil
+        let emptyFirst = ConfirmPromptBuilder.make(
+            observation: observation, targets: [target(targetPath, state: .empty), readyOther], selectedPath: targetPath,
+            axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
+            dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
-        try expect(empty.visible && !empty.canConfirm && empty.canDismiss, "empty folder prompt non-actionable")
-        try expectEqual(empty.statusText, "目录为空，暂不支持跳转", "empty folder status")
+        try expect(emptyFirst.visible && !emptyFirst.canConfirm && emptyFirst.canDismiss, "empty selected folder non-actionable")
+        try expectEqual(emptyFirst.statusText, "目录为空，暂不支持跳转", "empty folder status")
+
+        let emptyFirstOtherSelected = ConfirmPromptBuilder.make(
+            observation: observation, targets: [target(targetPath, state: .empty), readyOther], selectedPath: otherPath,
+            axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
+            dismissedTargetsSignature: nil, lastFailureMessage: nil
+        )
+        try expect(emptyFirstOtherSelected.canConfirm, "selecting another ready folder stays confirmable")
 
         let atTarget = ConfirmPromptBuilder.make(
-            observation: sampleObservation(directoryPath: "/tmp/target"), folderURL: target, folderCheck: .ok,
-            axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
-            dismissedTargetPath: nil, lastFailureMessage: nil
+            observation: observation,
+            targets: [target(targetPath, state: .alreadyAtTarget), readyOther],
+            selectedPath: targetPath, axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
+            dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
-        try expect(atTarget.visible && !atTarget.canConfirm && atTarget.canDismiss, "already at target prompt non-actionable")
+        try expect(atTarget.visible && !atTarget.canConfirm && atTarget.canDismiss, "already at target non-actionable")
         try expectEqual(atTarget.statusText, "当前已在目标目录", "already at target status")
 
+        let atTargetOtherSelected = ConfirmPromptBuilder.make(
+            observation: observation,
+            targets: [target(targetPath, state: .alreadyAtTarget), readyOther],
+            selectedPath: otherPath, axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
+            dismissedTargetsSignature: nil, lastFailureMessage: nil
+        )
+        try expect(atTargetOtherSelected.canConfirm, "another ready folder confirmable when first is current dir")
+
         let failed = ConfirmPromptBuilder.make(
-            observation: observation, folderURL: target, folderCheck: .ok, axTrusted: true, isNavigating: false,
-            consumedToken: false, resolvedToken: false, dismissedTargetPath: nil, lastFailureMessage: "定位未执行"
+            observation: observation, targets: [readyOne], selectedPath: targetPath, axTrusted: true, isNavigating: false,
+            consumedToken: false, resolvedToken: false, dismissedTargetsSignature: nil, lastFailureMessage: "定位未执行"
         )
         try expect(failed.visible && !failed.canConfirm && failed.canDismiss, "failure prompt non-actionable")
         try expectEqual(failed.statusText, "定位未执行", "failure status shown")
     }
 
-    static func testFinderLastVisited() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-last-visited-\(UUID().uuidString)", isDirectory: true)
+    static func testFinderTargets() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-targets-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let folder = root.appendingPathComponent("visited", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = root.appendingPathComponent("first", isDirectory: true)
+        let second = root.appendingPathComponent("second", isDirectory: true)
+        try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
         let settingsStore = SettingsStore(directory: root.appendingPathComponent("settings", isDirectory: true))
         let finderReader = FakeFinderFolderReader()
         let resolver = FolderSourceResolver(settingsStore: settingsStore, finderReader: finderReader)
-        let missing = resolver.resolveFinderLastVisited()
-        try expect(missing.fallback && missing.folderURL == nil, "no Finder window gives nil target without manual fallback")
-        try expectEqual(missing.source, .finder, "missing source remains finder")
-        finderReader.url = folder
-        let present = resolver.resolveFinderLastVisited()
-        try expect(!present.fallback, "Finder window gives non-fallback target")
-        try expectEqual(present.folderURL?.path, folder.standardizedFileURL.resolvingSymlinksInPath().path, "Finder folder path")
-        try expectEqual(present.description, "Finder 最后访问", "Finder description")
+        try expect(resolver.resolveFinderTargets().isEmpty, "no Finder windows gives no targets")
+        finderReader.urls = [first, second]
+        try expectEqual(resolver.resolveFinderTargets(), [first, second], "all Finder windows returned in order")
     }
 
     static func testStateSnapshotPrompt() throws {
@@ -849,7 +905,8 @@ enum PanelHelperCoreTests {
             promptCanConfirm: true,
             promptCanDismiss: true,
             yesButtonFrameTopLeft: [260, 60, 56, 22],
-            noButtonFrameTopLeft: [324, 60, 56, 22]
+            noButtonFrameTopLeft: [324, 60, 56, 22],
+            promptTargetPaths: ["/tmp/visited", "/tmp/other"]
         )
         let decoded = try JSONDecoder().decode(HelperStateSnapshot.self, from: JSONEncoder().encode(snapshot))
         try expect(decoded.promptVisible, "prompt visible roundtrip")
@@ -857,6 +914,7 @@ enum PanelHelperCoreTests {
         try expectEqual(decoded.promptTargetPath, "/tmp/visited", "prompt target roundtrip")
         try expectEqual(decoded.yesButtonFrameTopLeft, [260, 60, 56, 22], "yes button frame roundtrip")
         try expectEqual(decoded.noButtonFrameTopLeft, [324, 60, 56, 22], "no button frame roundtrip")
+        try expectEqual(decoded.promptTargetPaths, ["/tmp/visited", "/tmp/other"], "prompt targets roundtrip")
     }
 
     static func testStateSnapshot() throws {

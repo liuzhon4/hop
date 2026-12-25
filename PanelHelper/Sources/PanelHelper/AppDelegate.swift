@@ -9,7 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settingsStore = SettingsStore()
     private var settings = HelperSettings()
     private var folderResolution = FolderResolution(folderURL: nil, source: .finder, fallback: true, description: "未找到 Finder 窗口")
-    private var folderURL: URL?
+    private var finderTargets: [URL] = []
+    private var userSelectedTargetPath: String?
+    private var folderURL: URL? {
+        resolvedSelectedTargetPath().map { URL(fileURLWithPath: $0) }
+    }
     private var folderResolver: FolderSourceResolver!
     private let logger = DiagnosticLogger()
     private let stateWriter = StateSnapshotWriter()
@@ -21,11 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastSettingsModification: Date?
     private var lastAction: String?
     private var lastObservedToken: GenerationToken?
-    private var dismissedTargetByToken: [GenerationToken: String] = [:]
+    private var dismissedTargetsSignatureByToken: [GenerationToken: String] = [:]
     private var resolvedTokens: Set<GenerationToken> = []
     private var failureMessageByToken: [GenerationToken: String] = [:]
     private var lastPromptVisible = false
     private var lastPromptTarget: String?
+    private var lastTargetScan: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         settings = settingsStore.load()
@@ -39,7 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         floating = FloatingPanelController(
             onConfirm: { [weak self] in self?.confirmJump() },
-            onDecline: { [weak self] in self?.declineJump() }
+            onDecline: { [weak self] in self?.declineJump() },
+            onSelectTarget: { [weak self] path in self?.selectTarget(path) }
         )
         statusController = StatusItemController()
         statusController.onRequestAccessibility = { [weak self] in self?.requestAccessibility() }
@@ -54,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
+        refreshFinderTargets()
+        lastTargetScan = ProcessInfo.processInfo.systemUptime
         logger.log(
             "launch",
             detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) source=finder fallback=\(folderResolution.fallback) axTrusted=\(AXIsProcessTrusted())"
@@ -79,17 +87,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings = settingsStore.load()
             refreshUI()
         }
-        let resolution = folderResolver.resolveFinderLastVisited()
-        if resolution != folderResolution {
-            folderResolution = resolution
-            folderURL = resolution.folderURL
-            logger.log(
-                "finder_path_changed",
-                detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) fallback=\(resolution.fallback)"
-            )
-            refreshUI()
+        let now = ProcessInfo.processInfo.systemUptime
+        let scanInterval: TimeInterval = detector.current == nil ? 1.0 : 0.25
+        if now - lastTargetScan >= scanInterval {
+            lastTargetScan = now
+            refreshFinderTargets()
         }
         _ = detector.poll()
+    }
+
+    private func refreshFinderTargets() {
+        let targets = folderResolver.resolveFinderTargets()
+        guard targets != finderTargets else { return }
+        finderTargets = targets
+        if let userSelectedTargetPath,
+           !targets.contains(where: { canonicalPath($0.path) == canonicalPath(userSelectedTargetPath) }) {
+            self.userSelectedTargetPath = nil
+        }
+        let primary = targets.first
+        folderResolution = FolderResolution(
+            folderURL: primary,
+            source: .finder,
+            fallback: primary == nil,
+            description: primary == nil ? "未找到 Finder 窗口" : "Finder 最后访问"
+        )
+        logger.log(
+            "finder_path_changed",
+            detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) count=\(targets.count) fallback=\(folderResolution.fallback)"
+        )
+        refreshUI()
     }
 
     private func scheduleOnboardingIfNeeded() {
@@ -135,9 +161,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let observation {
             if observation.token != lastObservedToken {
                 lastObservedToken = observation.token
-                dismissedTargetByToken.removeAll()
+                dismissedTargetsSignatureByToken.removeAll()
                 resolvedTokens.removeAll()
                 failureMessageByToken.removeAll()
+                userSelectedTargetPath = nil
                 lastAction = nil
                 lastPromptVisible = false
                 lastPromptTarget = nil
@@ -149,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 "panel_detected",
                 detail: "bundle=\(observation.bundleIdentifier) pid=\(observation.processIdentifier) window=\(observation.windowNumber) dir=\(LogRedactor.path(observation.directory.directoryPath ?? "unknown", detailed: settings.logDetailedPaths))"
             )
+            lastTargetScan = ProcessInfo.processInfo.systemUptime
+            refreshFinderTargets()
         } else {
             logger.log("panel_hidden")
         }
@@ -196,13 +225,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func declineJump() {
         guard let observation = detector.current, let folderURL else { return }
-        let target = canonicalPath(folderURL.path) ?? folderURL.path
-        dismissedTargetByToken[observation.token] = target
+        let targets = makeConfirmTargets()
+        guard !targets.isEmpty else { return }
+        dismissedTargetsSignatureByToken[observation.token] = ConfirmPromptBuilder.candidatesSignature(for: targets.map(\.path))
         failureMessageByToken[observation.token] = nil
         lastAction = "decline"
         logger.log(
             "prompt_declined",
-            detail: "bundle=\(observation.bundleIdentifier) pid=\(observation.processIdentifier) window=\(observation.windowNumber) folder=\(LogRedactor.path(folderURL.path, detailed: settings.logDetailedPaths))"
+            detail: "bundle=\(observation.bundleIdentifier) pid=\(observation.processIdentifier) window=\(observation.windowNumber) folder=\(LogRedactor.path(folderURL.path, detailed: settings.logDetailedPaths)) count=\(targets.count)"
+        )
+        refreshUI()
+    }
+
+    private func selectTarget(_ path: String) {
+        guard let match = finderTargets.first(where: { canonicalPath($0.path) == canonicalPath(path) }) else { return }
+        let canonical = canonicalPath(match.path) ?? match.path
+        guard canonical != canonicalPath(userSelectedTargetPath) else { return }
+        userSelectedTargetPath = canonical
+        logger.log(
+            "prompt_target_selected",
+            detail: "folder=\(LogRedactor.path(canonical, detailed: settings.logDetailedPaths))"
         )
         refreshUI()
     }
@@ -220,24 +262,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makePromptContent() -> ConfirmPromptContent {
         let trusted = AXIsProcessTrusted()
         let observation = detector.current
-        let folderCheck = folderURL.map { FolderInspector.inspect($0) } ?? .missing
+        let targets = makeConfirmTargets()
         let token = observation?.token
         let consumed = token.map { coordinator.isTokenConsumed($0) } ?? false
         let resolvedByOutcome = coordinator.lastOutcome?.state == .succeeded
         let resolved = resolvedByOutcome || (token.map { resolvedTokens.contains($0) } ?? false)
-        let dismissed = token.flatMap { dismissedTargetByToken[$0] }
+        let dismissed = token.flatMap { dismissedTargetsSignatureByToken[$0] }
         let failure = token.flatMap { failureMessageByToken[$0] }
+        let selectedPath = targets.first {
+            canonicalPath($0.path) == canonicalPath(userSelectedTargetPath)
+        }?.path ?? targets.first?.path
         return ConfirmPromptBuilder.make(
             observation: observation,
-            folderURL: folderURL,
-            folderCheck: folderCheck,
+            targets: targets,
+            selectedPath: selectedPath,
             axTrusted: trusted,
             isNavigating: coordinator.isNavigating,
             consumedToken: consumed,
             resolvedToken: resolved,
-            dismissedTargetPath: dismissed,
+            dismissedTargetsSignature: dismissed,
             lastFailureMessage: failure
         )
+    }
+
+    private func makeConfirmTargets() -> [ConfirmTarget] {
+        let panelDirectory = canonicalPath(detector.current?.directory.directoryPath)
+        return finderTargets.compactMap { url in
+            let canonicalURL = URL(fileURLWithPath: url.path).standardizedFileURL.resolvingSymlinksInPath()
+            let path = canonicalURL.path
+            let folderName = canonicalURL.lastPathComponent
+            switch FolderInspector.inspect(canonicalURL) {
+            case .missing:
+                return nil
+            case .empty:
+                return ConfirmTarget(path: path, folderName: folderName, state: .empty)
+            case .ok:
+                return ConfirmTarget(path: path, folderName: folderName, state: panelDirectory == path ? .alreadyAtTarget : .ready)
+            }
+        }
+    }
+
+    private func resolvedSelectedTargetPath() -> String? {
+        if let userSelectedTargetPath,
+           let match = finderTargets.first(where: { canonicalPath($0.path) == canonicalPath(userSelectedTargetPath) }) {
+            return canonicalPath(match.path) ?? match.path
+        }
+        guard let first = finderTargets.first else { return nil }
+        return canonicalPath(first.path) ?? first.path
     }
 
     private func refreshUI() {
@@ -251,7 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !lastPromptVisible {
                 logger.log(
                     "prompt_shown",
-                    detail: "bundle=\(observation?.bundleIdentifier ?? "") pid=\(observation?.processIdentifier ?? -1) window=\(observation?.windowNumber ?? -1) folder=\(LogRedactor.path(prompt.targetPath, detailed: settings.logDetailedPaths)) canConfirm=\(prompt.canConfirm)"
+                    detail: "bundle=\(observation?.bundleIdentifier ?? "") pid=\(observation?.processIdentifier ?? -1) window=\(observation?.windowNumber ?? -1) folder=\(LogRedactor.path(prompt.targetPath, detailed: settings.logDetailedPaths)) count=\(prompt.targets.count) canConfirm=\(prompt.canConfirm)"
                 )
             } else if canonicalPath(lastPromptTarget) != canonicalPath(prompt.targetPath) {
                 logger.log(
@@ -312,7 +383,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             promptCanConfirm: prompt.canConfirm,
             promptCanDismiss: prompt.canDismiss,
             yesButtonFrameTopLeft: rectArray(floating.lastYesButtonFrameTopLeft),
-            noButtonFrameTopLeft: rectArray(floating.lastNoButtonFrameTopLeft)
+            noButtonFrameTopLeft: rectArray(floating.lastNoButtonFrameTopLeft),
+            promptTargetPaths: prompt.visible ? prompt.targets.map(\.path) : nil
         )
         stateWriter.write(snapshot)
     }

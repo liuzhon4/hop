@@ -24,16 +24,17 @@ When you upload a file or press ⌘O, macOS opens a native file panel — usuall
 
 **Hop** lives in the menu bar (`LSUIElement`, no Dock icon, never steals focus). Whenever a supported native open panel appears, it shows a small floating prompt asking one question:
 
-> **Jump to the folder you last visited?** (the folder of Finder's last active window / tab)
+> **Jump to the folder you last visited?** (lists every open Finder window's current folder, with the last active window / tab selected by default)
 
-- **Yes** — the open panel navigates straight to that folder. No file is selected, "Open/Upload" is not clicked, and the frontmost app stays unchanged.
+- **Yes** — the open panel navigates straight to the selected folder. No file is selected, "Open/Upload" is not clicked, and the frontmost app stays unchanged.
 - **No** — only this prompt is dismissed; the panel stays as it is.
 
 ## Features
 
 - **One click** instead of digging through the panel.
 - **Generic structure detection** — no per-app allowlist; works with any app exposing the standard macOS `open-panel` structure.
-- **Follows Finder** — uses Finder's last active window or tab. Switch to Finder while the panel is open, browse to another folder, switch back, and the prompt updates to the new path (including after you previously clicked No).
+- **Follows Finder** — lists every open Finder window's current folder (the last active window / tab is selected by default, duplicate paths are merged). Switch to Finder while the panel is open, browse to another folder, switch back, and the prompt updates to the new path (including after you previously clicked No, if the folder list changed).
+- **Selectable targets** — with multiple windows, click any row to change the target. Folders you are already in or that are empty are marked and cannot be confirmed; your selection is never silently skipped.
 - **Once per panel** — each new open panel prompts again; the same panel is navigated at most once.
 - **Fail-closed by design** — Save panels, custom file pickers, multiple panels, truncated snapshots, unmatched windows or panels without directory evidence are ignored without prompting or sending any key events. Empty target folders and missing Finder windows are skipped; if you are already in the target folder, it only says so.
 - **Local only** — uses public Accessibility / CoreGraphics APIs only. No Screen Recording, Input Monitoring, Full Disk Access, or Apple Events. No network code, no telemetry.
@@ -63,9 +64,9 @@ On first launch (before permission is granted) Hop shows an onboarding prompt. E
 
 ## Usage
 
-1. In Finder, open the folder containing the file you want to upload / open (the last active window or tab wins).
+1. In Finder, open the folder containing the file you want to upload / open (multiple windows are fine; the last active window / tab is selected by default).
 2. Open a native file panel in the target app (e.g. TextEdit `⌘O`, Chrome/Safari upload button).
-3. The floating prompt displays the target path and asks whether to jump there. Click **是 (Yes)** or **否 (No)**.
+3. The floating prompt lists every Finder window's current folder (or just the path when there is one window). Pick a target, then click **是 (Yes)** or **否 (No)**.
 4. To change folder: keep the panel open, switch to Finder, browse to a new folder, switch back — the prompt updates automatically, then click **是**.
 
 The menu bar icon only offers **Accessibility permission** and **Quit 轻跳**.
@@ -74,7 +75,12 @@ The menu bar icon only offers **Accessibility permission** and **Quit 轻跳**.
 
 - **Tested with**: TextEdit, Chrome, Safari, Claude, Kimi (Electron; rendered by the system `Open and Save Panel Service`, while the host app exposes a standard AX panel proxy).
 - **Structure requirements**: a single `AXWindow`/`AXSheet` with identifier `open-panel`; native Cancel/Open button pair; `ListView` rows whose `AXURL` prove a consistent directory; no selected row; the AX panel frame uniquely matches the target app's `CGWindow`; frontmost PID/bundle matches the token.
-- **Not prompted / not navigated**: Save panels, custom file pickers, multiple/truncated panels, unmatched windows or missing directory evidence; empty directories; no Finder window. Already in the target directory → only a status message.
+- **Not prompted / not navigated**: Save panels, custom file pickers, multiple/truncated panels, unmatched windows or missing directory evidence; empty directories; no Finder window. Already in the target directory or an empty folder → only a status message, and cannot be confirmed.
+
+## Known limitations
+
+- Only each Finder window's **active tab** is resolved; inactive tabs in the same window are not listed separately (Accessibility does not expose their full paths, and switching tabs would mutate Finder state, so Hop does not do it).
+- Finder windows showing Recents, AirDrop, Tags, search results and similar virtual locations that do not resolve to a single directory are skipped; if none resolve, Hop behaves as if there is no Finder window.
 
 ## Permissions & Privacy
 

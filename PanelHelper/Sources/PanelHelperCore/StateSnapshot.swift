@@ -67,6 +67,7 @@ public struct HelperStateSnapshot: Codable {
     public let promptCanDismiss: Bool
     public let yesButtonFrameTopLeft: [Double]?
     public let noButtonFrameTopLeft: [Double]?
+    public let promptTargetPaths: [String]?
 
     public init(
         timestamp: Double = Date().timeIntervalSince1970,
@@ -104,7 +105,8 @@ public struct HelperStateSnapshot: Codable {
         promptCanConfirm: Bool = false,
         promptCanDismiss: Bool = false,
         yesButtonFrameTopLeft: [Double]? = nil,
-        noButtonFrameTopLeft: [Double]? = nil
+        noButtonFrameTopLeft: [Double]? = nil,
+        promptTargetPaths: [String]? = nil
     ) {
         self.timestamp = timestamp
         self.helperPID = helperPID
@@ -142,6 +144,7 @@ public struct HelperStateSnapshot: Codable {
         self.promptCanDismiss = promptCanDismiss
         self.yesButtonFrameTopLeft = yesButtonFrameTopLeft
         self.noButtonFrameTopLeft = noButtonFrameTopLeft
+        self.promptTargetPaths = promptTargetPaths
     }
 }
 

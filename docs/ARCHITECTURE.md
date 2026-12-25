@@ -27,12 +27,12 @@ hop/
 
 | Component | Responsibility |
 |---|---|
-| `AppDelegate.swift` | Owns the 250 ms poll loop. Reloads settings on change, resolves the Finder folder, polls the panel detector, updates the floating prompt and status item, handles confirm/decline. |
-| `FloatingPanelController.swift` | Renders the non-activating floating prompt (`.nonactivatingPanel`, borderless, floating level, joins all Spaces, full-screen auxiliary). Shows the target path and **是 / 否** buttons. |
+| `AppDelegate.swift` | Owns the 250 ms poll loop. Reloads settings on change, resolves the Finder window folders (throttled when no panel is open), polls the panel detector, tracks the selected target, updates the floating prompt and status item, handles select/confirm/decline. |
+| `FloatingPanelController.swift` | Renders the non-activating floating prompt (`.nonactivatingPanel`, borderless, floating level, joins all Spaces, full-screen auxiliary). Shows the target path and **是 / 否** buttons; with multiple Finder windows renders a selectable row list (up to 5 visible rows plus scrolling) while staying non-activating. |
 | `StatusItemController.swift` | Menu bar item with two entries: Accessibility permission status / request and Quit. |
 | `PanelDetector` | Reads the frontmost app's Accessibility snapshot, classifies it as a native open panel and produces a `PanelObservation` (generation token, bundle ID, PID, app name, window number, frame, directory evidence). Never mutates UI. |
-| `FolderSourceResolver` | Resolves Finder's last active window or tab directory via Accessibility (`AXFocusedWindow` / Finder windows / tabs), picking the deepest existing directory. |
-| `ConfirmPrompt` | Pure function that maps observation + folder + permission + navigation state to prompt content and status text. |
+| `FolderSourceResolver` | Resolves every open Finder window's current directory via Accessibility (`FinderFolderReader.folderURLs`), focused window first, de-duplicated and bounded; windows without a consistent directory chain are skipped. |
+| `ConfirmPrompt` | Pure function that maps observation + candidate targets (ready / empty / already-at-target) + selected target + permission + navigation state to prompt content and status text. Decline is remembered per token as the candidate-path signature, so a changed folder list re-prompts. |
 | `NavigationCoordinator` | Guards one navigation at a time, maps outcomes to user-facing messages, and enforces per-token single use. |
 | `SettingsStore` / `StateSnapshotWriter` / `DiagnosticLogger` | Persist settings, optional debug state snapshot, and redacted diagnostic logs. |
 
@@ -70,18 +70,26 @@ Two executables live alongside the library:
 ## Confirm → navigate flow
 
 1. `AppDelegate` polls every 250 ms:
-   - `FolderSourceResolver` resolves Finder's last active window/tab folder.
+   - `FolderSourceResolver` resolves every open Finder window's active-tab folder
+     (focused window first, canonical de-duplication). Scanning is throttled to
+     1 s while no panel is open and runs immediately when a panel appears.
    - `PanelDetector` polls the frontmost app (excluding Hop itself), produces a
      `PanelObservation` with a generation token derived from the panel identity.
 2. `ConfirmPromptBuilder` computes the floating prompt from the observation,
-   folder result, Accessibility trust, navigation state, and per-token state
-   (consumed / resolved / dismissed / last failure).
-3. `FloatingPanelController` shows **“是否跳转到最近访问的路径？”** with the path.
-   - **否**: the target path is recorded as dismissed for this token and the
-     prompt hides; if the path changes, the prompt asks again.
+   candidate targets (each ready / empty / already at the panel directory),
+   selected target, Accessibility trust, navigation state, and per-token state
+   (consumed / resolved / dismissed candidate signature / last failure).
+3. `FloatingPanelController` shows **“是否跳转到最近访问的路径？”** with the
+   selected path, or a selectable list when more than one Finder window
+   resolves. Clicking a row selects that target without activating Hop.
+   - **否**: the current candidate-path signature is recorded as dismissed for
+     this token and the prompt hides; if the candidate set changes (e.g. the
+     focused Finder window navigates elsewhere or another window opens), the
+     prompt asks again.
    - **是**: `NavigationCoordinator` → `LiveExternalNavigationExecutor` builds a
-     one-shot `ExperimentManifest` with a live authorizer and runs
-     `PanelHostExperimentController` / `ExternalNavigationSession`:
+     one-shot `ExperimentManifest` for the selected folder with a live
+     authorizer and runs `PanelHostExperimentController` /
+     `ExternalNavigationSession`:
      1. prepare the safety store and take the cross-process lock;
      2. verify the panel identity, consistent directory evidence, and that no
         row is selected;
@@ -98,6 +106,9 @@ Two executables live alongside the library:
   windows, missing directory evidence, selected rows, or non-standard structure.
 - Never selects files, never clicks Open/Upload, never changes the frontmost
   app, never retries a consumed token.
+- Only read-only Accessibility traversal is used for Finder: only each window's
+  active tab is resolved; inactive tabs are never switched. Windows with
+  virtual locations or ambiguous directory evidence are skipped.
 - Key events (`⌘⇧G`, `Return`) are posted only after explicit user confirmation
   and an authorized manifest; the `ReturnLease` bounds the time between
   verification and Return.

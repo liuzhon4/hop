@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Darwin
 import Foundation
 
 public struct FolderResolution: Equatable {
@@ -70,7 +71,7 @@ public enum FinderPathResolver {
         isDirectory: (String) -> Bool
     ) -> String? {
         let canonical = Set(resolvedPaths.compactMap { path -> String? in
-            let standardized = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+            let standardized = FinderPathResolver.canonicalPath(path)
             return isDirectory(standardized) ? standardized : nil
         })
         guard !canonical.isEmpty else { return nil }
@@ -84,38 +85,62 @@ public enum FinderPathResolver {
         }
         return deepest
     }
+
+    private static func canonicalPath(_ path: String) -> String {
+        if let resolved = realpath(path, nil) {
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+        return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
 }
 
 public protocol FinderFolderReading {
-    func currentFolderURL() -> URL?
+    func folderURLs() -> [URL]
 }
 
 public final class FinderFolderReader: FinderFolderReading {
+    private static let maxWindows = 16
+    private static let maxNodesPerWindow = 700
+    private static let maxDepth = 12
+
     public init() {}
 
-    public func currentFolderURL() -> URL? {
+    public func folderURLs() -> [URL] {
         RunLoop.current.run(mode: .default, before: Date())
         guard let finder = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else {
-            return nil
+            return []
         }
         let application = AXUIElementCreateApplication(finder.processIdentifier)
         let focused = axElement(axValue(application, kAXFocusedWindowAttribute as String))
         let windows = axElements(axValue(application, kAXWindowsAttribute as String))
-            .filter { axString($0, kAXIdentifierAttribute as String) == "FinderWindow" }
-        let window: AXUIElement?
-        if let focused, axString(focused, kAXIdentifierAttribute as String) == "FinderWindow" {
-            window = focused
-        } else if let main = windows.first(where: { (axValue($0, kAXMainAttribute as String) as? NSNumber)?.boolValue == true }) {
-            window = main
-        } else {
-            window = windows.first
+            .filter(isFinderWindow)
+        var ordered: [AXUIElement] = []
+        if let focused, isFinderWindow(focused) {
+            ordered.append(focused)
         }
-        guard let window else { return nil }
+        for window in windows where !ordered.contains(where: { CFEqual($0, window) }) {
+            ordered.append(window)
+        }
+        var seen = Set<String>()
+        var result: [URL] = []
+        for window in ordered.prefix(Self.maxWindows) {
+            guard let path = directoryPath(in: window), seen.insert(path).inserted else { continue }
+            result.append(URL(fileURLWithPath: path))
+        }
+        return result
+    }
 
+    private func isFinderWindow(_ element: AXUIElement) -> Bool {
+        axString(element, kAXRoleAttribute as String) == "AXWindow"
+            && axString(element, kAXIdentifierAttribute as String) == "FinderWindow"
+    }
+
+    private func directoryPath(in window: AXUIElement) -> String? {
         var queue: [(AXUIElement, Int)] = [(window, 0)]
         var visited = 0
         var paths: [String] = []
-        while !queue.isEmpty && visited < 700 {
+        while !queue.isEmpty && visited < Self.maxNodesPerWindow {
             let (element, depth) = queue.removeFirst()
             visited += 1
             let role = axString(element, kAXRoleAttribute as String) ?? ""
@@ -124,19 +149,16 @@ public final class FinderFolderReader: FinderFolderReading {
                 paths.append(resolved)
             }
             let fileRoles: Set<String> = ["AXOutline", "AXRow", "AXCell", "AXTable"]
-            if depth < 12, !fileRoles.contains(role) {
+            if depth < Self.maxDepth, !fileRoles.contains(role) {
                 for child in axElements(axValue(element, kAXChildrenAttribute as String)) {
                     queue.append((child, depth + 1))
                 }
             }
         }
-        guard let deepest = FinderPathResolver.deepestDirectoryCandidate(from: paths, isDirectory: { path in
+        return FinderPathResolver.deepestDirectoryCandidate(from: paths, isDirectory: { path in
             var isDirectory = ObjCBool(false)
             return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
-        }) else {
-            return nil
-        }
-        return URL(fileURLWithPath: deepest)
+        })
     }
 
     private func axValue(_ element: AXUIElement, _ attribute: String) -> Any? {
@@ -193,7 +215,7 @@ public final class FolderSourceResolver {
         case .manual:
             return FolderResolution(folderURL: manual, source: .manual, fallback: false, description: "手动目录")
         case .finder:
-            if let url = finderReader.currentFolderURL() {
+            if let url = finderReader.folderURLs().first {
                 return FolderResolution(folderURL: url, source: .finder, fallback: false, description: "Finder 最后窗口")
             }
             return FolderResolution(folderURL: manual, source: .manual, fallback: true, description: "Finder 不可用（手动回退）")
@@ -205,10 +227,7 @@ public final class FolderSourceResolver {
         }
     }
 
-    public func resolveFinderLastVisited() -> FolderResolution {
-        if let url = finderReader.currentFolderURL() {
-            return FolderResolution(folderURL: url, source: .finder, fallback: false, description: "Finder 最后访问")
-        }
-        return FolderResolution(folderURL: nil, source: .finder, fallback: true, description: "未找到 Finder 窗口")
+    public func resolveFinderTargets() -> [URL] {
+        finderReader.folderURLs()
     }
 }

@@ -9,7 +9,7 @@ Hop requests **Accessibility** permission only.
 
 | Permission | Requested | Why |
 |---|---|---|
-| Accessibility | Yes | Read the structure of the frontmost app's file panel, read Finder's last active window/tab directory, and (after you click **是**) write the target path into the Go-to sheet and send `⌘⇧G` / `Return`. |
+| Accessibility | Yes | Read the structure of the frontmost app's file panel, read the current directory of each open Finder window (active tab only), and (after you click **是**) write the target path into the Go-to sheet and send `⌘⇧G` / `Return`. |
 | Screen Recording | No | — |
 | Input Monitoring | No | — |
 | Full Disk Access | No | — |
@@ -32,8 +32,10 @@ auto-update.
   depth and node budgets and skips the file list container.
 - **Window list** (CoreGraphics public API) — to match the AX panel frame
   against the frontmost app's `CGWindow`.
-- **Finder's Accessibility window/tab** — to resolve the last visited folder
-  path. Only the final directory path is used; file contents are never read.
+- **Finder's Accessibility windows** — to resolve the current directory of each
+  open Finder window (focused first, de-duplicated, active tab only). Only the
+  final directory path is used; file contents are never read and tabs are never
+  switched.
 - **Directory check** — whether the target folder exists and is non-empty
   (listing names only).
 

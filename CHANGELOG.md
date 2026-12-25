@@ -1,36 +1,36 @@
-# Changelog
+# 更新日志
 
-All notable changes to **轻跳 Hop** are documented in this file.
+**轻跳 Hop** 的所有重要变更都记录在此文件中。
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [0.2.0] - 2026-12-24
 
-First public open-source release.
+首个公开开源版本。
 
-### Added
+### 新增
 
-- Menu bar helper (`LSUIElement`, no Dock icon, non-activating) that watches for standard macOS native open panels in any app, without a hard-coded app allowlist.
-- Floating confirmation prompt — “是否跳转到最近访问的路径？” — showing the folder of Finder's last active window or tab.
-- Confirmation flow: **是** jumps the open panel to that folder without selecting a file or pressing Open; **否** only dismisses the prompt.
-- Dynamic prompt updates when switching to Finder to pick another folder and back to the open panel; re-prompts after a previous decline if the target path changes.
-- Per-panel generation token with single-use navigation; each new panel prompts again and the same panel is navigated at most once.
-- Fail-closed panel classification: Save panels, custom pickers, multiple panels, truncated snapshots, unmatched windows and missing directory evidence are ignored without prompting or sending key events.
-- Bounded Accessibility reading, CGWindow frame matching, Go-to-folder navigation core, Return lease, generation-token ledger, cross-process lock and 0700 safety store (`PanelProbeCore`).
-- Fixture host `PanelHost` (`none` / `sheet` / `window` modes) and probe CLI `axprobe` (`snapshot`, `detect`, `inspect-panel`, `panelhost-experiment`).
-- Build script producing an ad-hoc signed `轻跳.app`; prebuilt zip attached to GitHub Releases.
-- Open-source project files: bilingual README, architecture, privacy, releasing and security docs, contributing guide, issue templates, CI workflow.
+- 菜单栏小助手（`LSUIElement`，不占 Dock、不抢焦点）：检测任意 App 暴露的标准 macOS 原生打开面板，无需硬编码 App 白名单。
+- 浮窗确认提示——“是否跳转到最近访问的路径？”——显示 Finder 最后活动窗口/标签页所在的目录。
+- 确认流程：点 **是** 将打开面板跳到该目录，不选中文件、不点击“打开/上传”；点 **否** 只关闭本次提示。
+- 面板开着时切到 Finder 换目录再切回来，提示路径自动更新；此前点过“否”时，若目标路径变化会重新提示。
+- 每个面板使用 generation token，最多跳转一次；每次新的面板都会重新提示。
+- 面板识别 fail-closed：Save 面板、自定义文件选择器、多面板、截断快照、无法匹配窗口或无目录证据的面板一律忽略，不提示、不发按键。
+- 有界 Accessibility 读取、CGWindow 窗口匹配、前往文件夹导航核心、Return 租约、generation token 账本、跨进程锁与 0700 safety store（`PanelProbeCore`）。
+- 夹具宿主 `PanelHost`（`none` / `sheet` / `window` 模式）与探针 CLI `axprobe`（`snapshot`、`detect`、`inspect-panel`、`panelhost-experiment`）。
+- 构建脚本产出 ad-hoc 签名的 `轻跳.app`；GitHub Releases 提供预构建 zip。
+- 开源项目文件：中英文 README、架构/隐私/发布/安全文档、贡献指南、Issue 模板、CI 工作流。
 
-### Changed
+### 变更
 
-- Reorganized into a standalone repository: `PanelHelper/` (app package) and `PanelProbe/` (core library + probe package).
-- Bundle identifier is now `com.liuzhon4.hop`; PanelHost fixture bundle is `com.liuzhon4.hop.panelhost`.
-- Settings and shared-folder state are stored under `~/Library/Application Support/com.liuzhon4.hop/`; safety store under `~/.hop/safety-store`.
-- Integration scripts derive paths from the repository root instead of a hard-coded machine path, and bundle their helper Swift sources under `PanelHelper/scripts/`.
+- 整理为独立仓库：`PanelHelper/`（App 包）与 `PanelProbe/`（核心库 + 探针包）。
+- Bundle ID 改为 `com.liuzhon4.hop`；PanelHost 夹具为 `com.liuzhon4.hop.panelhost`。
+- 设置与共享目录状态存放于 `~/Library/Application Support/com.liuzhon4.hop/`；safety store 位于 `~/.hop/safety-store`。
+- 集成脚本改为从仓库根目录推导路径，不再硬编码本机路径；辅助 Swift 源文件内置于 `PanelHelper/scripts/`。
 
-### Known limitations
+### 已知限制
 
-- Requires macOS 14+; tested only on macOS 27.3 (Build 26C62) arm64.
-- Release builds are ad-hoc signed (not notarized); users must approve the app manually on first launch.
-- Only apps exposing the standard native `open-panel` structure are supported; other panels fail closed.
+- 需要 macOS 14+；仅在 macOS 27.3（Build 26C62）arm64 上实测。
+- 发布包为 ad-hoc 签名（未公证），首次打开需手动允许。
+- 仅支持暴露标准原生 `open-panel` 结构的 App，其余面板 fail-closed。

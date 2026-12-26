@@ -26,6 +26,72 @@ struct TestFailure: Error, CustomStringConvertible {
     let description: String
 }
 
+final class StubURLProtocol: URLProtocol {
+    static let lock = NSLock()
+    nonisolated(unsafe) static var responses: [String: (status: Int, headers: [String: String], body: Data)] = [:]
+
+    static func set(_ value: [String: (status: Int, headers: [String: String], body: Data)]) {
+        lock.lock()
+        responses = value
+        lock.unlock()
+    }
+
+    static func response(for url: String) -> (status: Int, headers: [String: String], body: Data)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return responses[url]
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url?.absoluteString, let entry = Self.response(for: url) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: entry.status,
+            httpVersion: "HTTP/1.1",
+            headerFields: entry.headers
+        )!
+        if (300..<400).contains(entry.status), let location = entry.headers["Location"], let newURL = URL(string: location) {
+            var newRequest = request
+            newRequest.url = newURL
+            client?.urlProtocol(self, wasRedirectedTo: newRequest, redirectResponse: response)
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: entry.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+final class ProgressRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Double] = []
+
+    func record(_ value: Double) {
+        lock.lock()
+        values.append(value)
+        lock.unlock()
+    }
+
+    var last: Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        return values.last
+    }
+}
+
+final class AsyncResultBox<T>: @unchecked Sendable {
+    var value: T?
+    var error: Error?
+}
+
 final class FakeFrontmostProvider: FrontmostProviding {
     var app: FrontmostApplication?
     func frontmost() -> FrontmostApplication? { app }
@@ -129,6 +195,7 @@ enum PanelHelperCoreTests {
             ("update state policy and launch presentation", testUpdateStatePolicyAndLaunchPresentation),
             ("install obstacle shell quote and script", testInstallObstacleShellQuoteAndScript),
             ("install script execution swap rollback timeout", testInstallScriptExecution),
+            ("download host policy and downloader", testDownloadHostPolicyAndDownloader),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1428,6 +1495,81 @@ enum PanelHelperCoreTests {
         let rc3 = try runScript(timeout.script, args: args(timeout.plan, pid: sleeper.processIdentifier), env: ["HOP_WAIT_TICKS": "3"])
         try expect(rc3 != 0, "timeout exits non-zero")
         try expectEqual(try String(contentsOf: timeout.plan.appURL.appendingPathComponent("version.txt"), encoding: .utf8), "old", "timeout leaves old app untouched")
+    }
+
+    static func testDownloadHostPolicyAndDownloader() throws {
+        try expect(DownloadHostPolicy.isAllowed("github.com"), "github allowed")
+        try expect(DownloadHostPolicy.isAllowed("objects.githubusercontent.com"), "githubusercontent allowed")
+        try expect(DownloadHostPolicy.isAllowed("release-assets.githubusercontent.com"), "release assets allowed")
+        try expect(!DownloadHostPolicy.isAllowed("evil.example"), "evil host rejected")
+        try expect(!DownloadHostPolicy.isAllowed("github.com.evil.example"), "suffix spoof rejected")
+        try expect(!DownloadHostPolicy.isAllowed("evilgithub.com"), "prefix spoof rejected")
+        try expect(!DownloadHostPolicy.isAllowed(nil), "nil host rejected")
+
+        let asset = ReleaseAsset(
+            name: "Hop-0.5.0.zip",
+            size: 4,
+            downloadURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip")!,
+            sha256: String(repeating: "a", count: 64),
+            signatureURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip.sig")!
+        )
+        StubURLProtocol.set([
+            asset.downloadURL.absoluteString: (200, [:], Data("ZIP!".utf8)),
+            asset.signatureURL!.absoluteString: (200, [:], Data("SIG!".utf8)),
+            "https://github.com/liuzhon4/hop/releases/download/v0.5.0/redirect.zip": (302, ["Location": "https://evil.example/Hop-0.5.0.zip"], Data())
+        ])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let downloader = URLSessionUpdateDownloader(configuration: config)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hop-dl-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = ProgressRecorder()
+        let box = AsyncResultBox<DownloadedUpdate>()
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            do {
+                box.value = try await downloader.download(asset: asset, signatureURL: asset.signatureURL, into: dir) { value in
+                    recorder.record(value)
+                }
+            } catch {
+                box.error = error
+            }
+            sem.signal()
+        }
+        sem.wait()
+        if let error = box.error { throw error }
+        let result = try expectValue(box.value, "download result")
+        try expectEqual(try Data(contentsOf: result.zipURL), Data("ZIP!".utf8), "zip downloaded")
+        try expectEqual(result.signatureFileURL.flatMap { try? Data(contentsOf: $0) }, Data("SIG!".utf8), "signature downloaded")
+        try expectEqual(recorder.last, 1.0, "progress reaches 1.0")
+
+        let redirectAsset = ReleaseAsset(
+            name: "redirect.zip",
+            size: 0,
+            downloadURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.5.0/redirect.zip")!,
+            sha256: String(repeating: "a", count: 64),
+            signatureURL: nil
+        )
+        let redirectBox = AsyncResultBox<DownloadedUpdate>()
+        let redirectSem = DispatchSemaphore(value: 0)
+        Task {
+            do {
+                redirectBox.value = try await downloader.download(asset: redirectAsset, signatureURL: nil, into: dir.appendingPathComponent("redirect")) { _ in }
+            } catch {
+                redirectBox.error = error
+            }
+            redirectSem.signal()
+        }
+        redirectSem.wait()
+        guard let redirectError = redirectBox.error as? UpdateCheckError else {
+            throw TestFailure(description: "redirect to foreign host should throw UpdateCheckError")
+        }
+        try expectEqual(redirectError, .invalidDownloadURL, "redirect rejection error")
+    }
+
+    static func expectValue<T>(_ value: T?, _ message: String) throws -> T {
+        guard let value else { throw TestFailure(description: "\(message): nil") }
+        return value
     }
 
     static func testStateSnapshot() throws {

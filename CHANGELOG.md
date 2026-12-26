@@ -5,6 +5,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 变更
+
+- 浮窗确认界面重做（方案 A“精致双行卡片”）：392pt 宽双行卡片，文件夹名标题、`~` 缩写路径与完整路径 tooltip、状态行（最近访问 / 警告 / 失败 / 跳转中）与主次胶囊按钮（`跳转` / `不跳转` / `关闭`）；多窗口改为 40pt 列表（选中高亮与勾选、`当前目录`/`空目录` 徽章、最多 5 行滚动）；保留非激活首击与 `StateSnapshot` 按钮 frame 契约，`promptQuestion` 改为显示标题。
+
 ## [0.5.0] - 2026-12-26
 
 ### 新增

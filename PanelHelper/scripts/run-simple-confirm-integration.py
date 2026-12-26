@@ -428,7 +428,7 @@ def prompt_ready(state, pid, path, token_gen=None):
     if token_gen is not None and (panel.get("token") or {}).get("generation") != token_gen:
         return False
     return (
-        state.get("promptQuestion") == "是否跳转到最近访问的路径？"
+        state.get("promptQuestion") == f"跳转到「{Path(path).name}」？"
         and state.get("promptCanConfirm") is True
         and state.get("promptCanDismiss") is True
         and state.get("folderFallback") is False

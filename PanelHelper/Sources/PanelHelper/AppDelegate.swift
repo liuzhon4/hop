@@ -541,7 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             loginItemEnabled: false,
             onboardingShown: settings.onboardingShown,
             promptVisible: prompt.visible,
-            promptQuestion: prompt.question,
+            promptQuestion: prompt.displayTitle,
             promptTargetPath: prompt.visible ? prompt.targetPath : nil,
             promptTargetFolderName: prompt.visible ? prompt.targetFolderName : nil,
             promptStatusText: prompt.statusText,

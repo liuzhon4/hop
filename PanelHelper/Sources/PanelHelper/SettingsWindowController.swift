@@ -8,7 +8,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     init(viewModel: SettingsViewModel) {
         self.viewModel = viewModel
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -26,15 +26,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func show(tab: SettingsViewModel.Tab) {
-        viewModel.selectedTab = tab
+    func show(tab: SettingsViewModel.Tab?) {
+        if let tab {
+            viewModel.selectedTab = tab
+        }
         viewModel.refreshStatus()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        viewModel.startPolling()
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        viewModel.stopPolling()
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
         viewModel.startPolling()
     }
 

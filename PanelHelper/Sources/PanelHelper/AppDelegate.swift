@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     canPostEvents: false
                 ))
             },
+            signingKindProvider: { AppSignature.current() },
+            publicKeyConfigured: !(updatePublicKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             updateStateProvider: { [weak self] in self?.updateController?.state ?? UpdateState() },
             openSystemSettings: { [weak self] in self?.requestAccessibility() },
             checkUpdates: { [weak self] in self?.updateController?.checkNow(manual: true) },
@@ -89,10 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             downloadAndInstall: { [weak self] release in self?.updateController?.downloadAndInstall(release) },
             cancelDownload: { [weak self] in self?.updateController?.cancelDownload() },
             clearLastUpdatedBanner: { [weak self] in self?.updateController?.clearLastUpdatedBanner() },
+            revealInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
             openURL: { NSWorkspace.shared.open($0) }
         )
         settingsWindowController = SettingsWindowController(viewModel: settingsViewModel)
-        statusController.onOpenSettings = { [weak self] in self?.openSettings(tab: .permissions) }
+        statusController.onOpenPermissions = { [weak self] in self?.openSettings(tab: .permissions) }
+        statusController.onOpenSettings = { [weak self] in self?.openSettings(tab: nil) }
         statusController.onCheckUpdates = { [weak self] in self?.handleCheckUpdatesMenu() }
         statusController.onQuit = { NSApp.terminate(nil) }
         updateController.onOpenSettings = { [weak self] in self?.openSettings(tab: .updates) }
@@ -196,21 +200,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             settings.lastLaunchedVersion = current
         }
-        let authorized = currentAccessibilityStatus().isAuthorized
-        guard LaunchGuidePolicy.shouldOpenSettings(firstRun: firstRun, versionChanged: versionChanged, authorized: authorized) else {
-            return
-        }
-        if !settings.onboardingShown {
+        let persistedUpdated = settings.lastUpdatedToVersion
+        let updatedMatches = persistedUpdated == current
+        if persistedUpdated != nil {
+            updateController.seedLastUpdatedVersion(updatedMatches ? current : nil)
             do {
-                settings = try settingsStore.setOnboardingShown(true)
+                settings = try settingsStore.setLastUpdatedToVersion(nil)
                 lastSettingsModification = settingsModificationDate()
             } catch {
-                settings.onboardingShown = true
+                settings.lastUpdatedToVersion = nil
             }
         }
-        logger.log("onboarding_prompted", detail: "mode=settings_window")
-        refreshUI()
-        openSettings(tab: .permissions)
+        settingsViewModel.applyUpdateState(updateController.state)
+        let authorized = currentAccessibilityStatus().isAuthorized
+        let presentation = LaunchPresentationPolicy.decide(
+            firstRun: firstRun,
+            versionChanged: versionChanged,
+            authorized: authorized,
+            updatedVersionMatches: updatedMatches,
+            currentVersion: current
+        )
+        switch presentation {
+        case .none:
+            break
+        case .permissionsGuide:
+            if !settings.onboardingShown {
+                do {
+                    settings = try settingsStore.setOnboardingShown(true)
+                    lastSettingsModification = settingsModificationDate()
+                } catch {
+                    settings.onboardingShown = true
+                }
+            }
+            logger.log("onboarding_prompted", detail: "mode=settings_window")
+            refreshUI()
+            openSettings(tab: .permissions)
+        case .updateSuccess:
+            openSettings(tab: .updates)
+        }
     }
 
     @objc private func screenParametersChanged() {
@@ -387,7 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastExternalFrontmostBundleIdentifier = bundle
     }
 
-    private func openSettings(tab: SettingsViewModel.Tab) {
+    private func openSettings(tab: SettingsViewModel.Tab?) {
         settingsWindowController.show(tab: tab)
     }
 

@@ -10,6 +10,7 @@ final class StatusItemController: NSObject {
     private let updateItem = NSMenuItem(title: "检查更新…", action: nil, keyEquivalent: "")
     private let quitItem = NSMenuItem(title: "退出 轻跳", action: nil, keyEquivalent: "")
 
+    var onOpenPermissions: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var onCheckUpdates: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -60,7 +61,7 @@ final class StatusItemController: NSObject {
         updateItem.title = title
     }
 
-    @objc private func accessibilitySelected() { onOpenSettings?() }
+    @objc private func accessibilitySelected() { onOpenPermissions?() }
     @objc private func settingsSelected() { onOpenSettings?() }
     @objc private func updateSelected() { onCheckUpdates?() }
     @objc private func quitSelected() { onQuit?() }

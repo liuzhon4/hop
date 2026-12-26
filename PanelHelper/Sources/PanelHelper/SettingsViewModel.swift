@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import PanelHelperCore
+import PanelProbeCore
 
 @MainActor
 final class SettingsViewModel: NSObject, ObservableObject {
@@ -13,6 +14,8 @@ final class SettingsViewModel: NSObject, ObservableObject {
     @Published var selectedTab: Tab = .permissions
     @Published private(set) var status: AccessibilityStatus
     @Published private(set) var updateState: UpdateState
+    @Published private(set) var signingKind: AppSigningKind
+    let publicKeyConfigured: Bool
     let currentVersion: String
 
     var openSystemSettings: () -> Void
@@ -23,6 +26,7 @@ final class SettingsViewModel: NSObject, ObservableObject {
     var downloadAndInstall: (ReleaseInfo) -> Void
     var cancelDownload: () -> Void
     var clearLastUpdatedBanner: () -> Void
+    var revealInFinder: (URL) -> Void
     var openURL: (URL) -> Void
 
     private let statusProvider: () -> AccessibilityStatus
@@ -32,6 +36,8 @@ final class SettingsViewModel: NSObject, ObservableObject {
     init(
         currentVersion: String,
         statusProvider: @escaping () -> AccessibilityStatus,
+        signingKindProvider: @escaping () -> AppSigningKind,
+        publicKeyConfigured: Bool,
         updateStateProvider: @escaping () -> UpdateState,
         openSystemSettings: @escaping () -> Void,
         checkUpdates: @escaping () -> Void,
@@ -41,10 +47,13 @@ final class SettingsViewModel: NSObject, ObservableObject {
         downloadAndInstall: @escaping (ReleaseInfo) -> Void,
         cancelDownload: @escaping () -> Void,
         clearLastUpdatedBanner: @escaping () -> Void,
+        revealInFinder: @escaping (URL) -> Void,
         openURL: @escaping (URL) -> Void
     ) {
         self.currentVersion = currentVersion
         self.statusProvider = statusProvider
+        self.signingKind = signingKindProvider()
+        self.publicKeyConfigured = publicKeyConfigured
         self.updateStateProvider = updateStateProvider
         self.status = statusProvider()
         self.updateState = updateStateProvider()
@@ -56,6 +65,7 @@ final class SettingsViewModel: NSObject, ObservableObject {
         self.downloadAndInstall = downloadAndInstall
         self.cancelDownload = cancelDownload
         self.clearLastUpdatedBanner = clearLastUpdatedBanner
+        self.revealInFinder = revealInFinder
         self.openURL = openURL
         super.init()
     }
@@ -66,6 +76,10 @@ final class SettingsViewModel: NSObject, ObservableObject {
 
     func applyUpdateState(_ state: UpdateState) {
         updateState = state
+    }
+
+    func reveal(_ url: URL) {
+        revealInFinder(url)
     }
 
     func startPolling() {

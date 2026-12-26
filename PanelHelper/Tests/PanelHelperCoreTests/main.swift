@@ -202,6 +202,7 @@ enum PanelHelperCoreTests {
             ("install script execution swap rollback timeout", testInstallScriptExecution),
             ("download host policy and downloader", testDownloadHostPolicyAndDownloader),
             ("update installer pipeline", testUpdateInstallerPipeline),
+            ("app signature classification", testAppSignatureClassification),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1657,6 +1658,14 @@ enum PanelHelperCoreTests {
             )
         }
         try expect(launched.value.isEmpty, "no helper launch on bad signature")
+    }
+
+    static func testAppSignatureClassification() throws {
+        try expectEqual(AppSignature.classify(certificateCount: 0, teamIdentifier: nil), .adHoc, "no certs is ad-hoc")
+        try expectEqual(AppSignature.classify(certificateCount: 0, teamIdentifier: "TEAM"), .adHoc, "no certs with team string still ad-hoc")
+        try expectEqual(AppSignature.classify(certificateCount: 1, teamIdentifier: nil), .selfSigned, "cert without team is self-signed")
+        try expectEqual(AppSignature.classify(certificateCount: 1, teamIdentifier: ""), .selfSigned, "cert with empty team is self-signed")
+        try expectEqual(AppSignature.classify(certificateCount: 1, teamIdentifier: "TEAM123"), .developerID, "cert with team is developer id")
     }
 
     static func testStateSnapshot() throws {

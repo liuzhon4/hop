@@ -13,6 +13,15 @@ func expectEqual<T: Equatable>(_ actual: T, _ expected: T, _ message: String) th
     }
 }
 
+func expectThrows(_ message: String, _ body: () throws -> Void) throws {
+    do {
+        try body()
+        throw TestFailure(description: "\(message): expected error")
+    } catch is TestFailure {
+        throw TestFailure(description: "\(message): expected error")
+    } catch {}
+}
+
 struct TestFailure: Error, CustomStringConvertible {
     let description: String
 }
@@ -115,6 +124,8 @@ enum PanelHelperCoreTests {
             ("semantic version parses and compares", testSemanticVersion),
             ("github release decoder validates metadata", testGitHubReleaseDecoder),
             ("github release asset decoding", testGitHubReleaseAssetDecoding),
+            ("payload verifier sha256 and ed25519", testPayloadVerifier),
+            ("archive path and app bundle validation", testArchivePathAndBundleValidation),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1177,6 +1188,71 @@ enum PanelHelperCoreTests {
             openURL: { openedAgain.append($0) }
         )
         try expectEqual(openedAgain, [SystemSettingsLaunch.accessibilityURL], "opens pane when unauthorized")
+    }
+
+    static func testPayloadVerifier() throws {
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        try expectEqual(PayloadVerifier.sha256Hex(of: Data("abc".utf8)), abc, "known sha256")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("hop-payload-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("abc".utf8).write(to: file)
+        try expectEqual(try PayloadVerifier.sha256Hex(ofFileAt: file), abc, "file sha256")
+        let key = Curve25519.Signing.PrivateKey()
+        let payload = Data("hop-update-payload".utf8)
+        let signature = try key.signature(for: payload)
+        let pub = key.publicKey.rawRepresentation.base64EncodedString()
+        try expect(PayloadVerifier.verifyEd25519(signature: signature, payload: payload, publicKeyBase64: pub), "valid ed25519")
+        try expect(!PayloadVerifier.verifyEd25519(signature: signature, payload: Data("tampered".utf8), publicKeyBase64: pub), "tampered payload rejected")
+        try expect(!PayloadVerifier.verifyEd25519(signature: signature, payload: payload, publicKeyBase64: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()), "wrong key rejected")
+        try expect(!PayloadVerifier.verifyEd25519(signature: signature, payload: payload, publicKeyBase64: "not-base64"), "invalid key rejected")
+    }
+
+    static func testArchivePathAndBundleValidation() throws {
+        try expect(ArchivePathValidator.isSafeEntry("Hop.app/Contents/Info.plist"), "nested path")
+        try expect(ArchivePathValidator.isSafeEntry("folder/Hop.app/Contents/MacOS/PanelHelper"), "wrapper folder")
+        for bad in ["../evil", "/etc/passwd", "a/../../b", ""] {
+            try expect(!ArchivePathValidator.isSafeEntry(bad), "unsafe entry rejected: \(bad)")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hop-bundle-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func makeApp(_ dir: URL, bundleID: String = "com.liuzhon4.hop", version: String = "0.5.0", executable: String = "PanelHelper") throws -> URL {
+            let app = dir.appendingPathComponent("轻跳.app", isDirectory: true)
+            let contents = app.appendingPathComponent("Contents", isDirectory: true)
+            let macos = contents.appendingPathComponent("MacOS", isDirectory: true)
+            try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleIdentifier": bundleID, "CFBundleShortVersionString": version, "CFBundleExecutable": executable, "CFBundlePackageType": "APPL"]
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
+            try Data("bin".utf8).write(to: macos.appendingPathComponent(executable))
+            return app
+        }
+        let extractRoot = root.appendingPathComponent("extract", isDirectory: true)
+        let app = try makeApp(extractRoot)
+        try expectEqual(try AppBundleValidator.locateApp(in: extractRoot).standardizedFileURL.resolvingSymlinksInPath().path, app.standardizedFileURL.resolvingSymlinksInPath().path, "locates single app")
+        let ok = AppBundleExpectation(bundleIdentifier: "com.liuzhon4.hop", version: "0.5.0", architecture: "arm64")
+        try AppBundleValidator.validate(appURL: app, expectation: ok, verifyCodeSignature: { _ in }, architectureProvider: { _ in "arm64" })
+        try expectThrows("wrong bundle id") {
+            try AppBundleValidator.validate(appURL: app, expectation: AppBundleExpectation(bundleIdentifier: "com.evil.app", version: "0.5.0", architecture: "arm64"), verifyCodeSignature: { _ in }, architectureProvider: { _ in "arm64" })
+        }
+        try expectThrows("wrong version") {
+            try AppBundleValidator.validate(appURL: app, expectation: AppBundleExpectation(bundleIdentifier: "com.liuzhon4.hop", version: "0.6.0", architecture: "arm64"), verifyCodeSignature: { _ in }, architectureProvider: { _ in "arm64" })
+        }
+        try expectThrows("wrong architecture") {
+            try AppBundleValidator.validate(appURL: app, expectation: AppBundleExpectation(bundleIdentifier: "com.liuzhon4.hop", version: "0.5.0", architecture: "arm64"), verifyCodeSignature: { _ in }, architectureProvider: { _ in "x86_64" })
+        }
+        struct SigFailure: Error {}
+        try expectThrows("signature failure") {
+            try AppBundleValidator.validate(appURL: app, expectation: ok, verifyCodeSignature: { _ in throw SigFailure() }, architectureProvider: { _ in "arm64" })
+        }
+        let escape = app.appendingPathComponent("Contents/escape")
+        try FileManager.default.createSymbolicLink(at: escape, withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        try expectThrows("symlink escape") {
+            try AppBundleValidator.validate(appURL: app, expectation: ok, verifyCodeSignature: { _ in }, architectureProvider: { _ in "arm64" })
+        }
+        try FileManager.default.removeItem(at: escape)
+        let multi = root.appendingPathComponent("multi", isDirectory: true)
+        _ = try makeApp(multi)
+        try FileManager.default.copyItem(at: multi.appendingPathComponent("轻跳.app"), to: multi.appendingPathComponent("Second.app"))
+        try expectThrows("multiple apps") { _ = try AppBundleValidator.locateApp(in: multi) }
     }
 
     static func testStateSnapshot() throws {

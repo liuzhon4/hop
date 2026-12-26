@@ -92,6 +92,11 @@ final class AsyncResultBox<T>: @unchecked Sendable {
     var error: Error?
 }
 
+final class MutableBox<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
+}
+
 final class FakeFrontmostProvider: FrontmostProviding {
     var app: FrontmostApplication?
     func frontmost() -> FrontmostApplication? { app }
@@ -196,6 +201,7 @@ enum PanelHelperCoreTests {
             ("install obstacle shell quote and script", testInstallObstacleShellQuoteAndScript),
             ("install script execution swap rollback timeout", testInstallScriptExecution),
             ("download host policy and downloader", testDownloadHostPolicyAndDownloader),
+            ("update installer pipeline", testUpdateInstallerPipeline),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1570,6 +1576,87 @@ enum PanelHelperCoreTests {
     static func expectValue<T>(_ value: T?, _ message: String) throws -> T {
         guard let value else { throw TestFailure(description: "\(message): nil") }
         return value
+    }
+
+    static func testUpdateInstallerPipeline() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hop-pipeline-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let zipURL = root.appendingPathComponent("update.zip")
+        try Data("zip-bytes".utf8).write(to: zipURL)
+        let sigURL = root.appendingPathComponent("update.zip.sig")
+        let key = Curve25519.Signing.PrivateKey()
+        let sig = try key.signature(for: Data("zip-bytes".utf8))
+        try sig.write(to: sigURL)
+        let pub = key.publicKey.rawRepresentation.base64EncodedString()
+        let asset = ReleaseAsset(
+            name: "Hop-0.5.0.zip",
+            size: 9,
+            downloadURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip")!,
+            sha256: PayloadVerifier.sha256Hex(of: Data("zip-bytes".utf8)),
+            signatureURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip.sig")!
+        )
+        let release = ReleaseInfo(
+            version: SemanticVersion("0.5.0")!,
+            tagName: "v0.5.0",
+            title: "v0.5.0",
+            notes: "",
+            releasePageURL: URL(string: "https://github.com/liuzhon4/hop/releases/tag/v0.5.0")!,
+            publishedAt: nil,
+            asset: asset
+        )
+        let plan = InstallPlan.make(appURL: root.appendingPathComponent("installed/轻跳.app"), parentPID: 99, uuid: UUID())
+        let launched = MutableBox<[[String]]>([])
+        let entries = MutableBox<[String]>(["Hop.app/Contents/Info.plist"])
+        let extractFakeApp: @Sendable (URL, URL) throws -> Void = { _, staging in
+            let app = staging.appendingPathComponent("Hop.app", isDirectory: true)
+            let contents = app.appendingPathComponent("Contents", isDirectory: true)
+            try FileManager.default.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+            let plist: [String: Any] = [
+                "CFBundleIdentifier": "com.liuzhon4.hop",
+                "CFBundleShortVersionString": "0.5.0",
+                "CFBundleExecutable": "PanelHelper",
+                "CFBundlePackageType": "APPL"
+            ]
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+            try Data("bin".utf8).write(to: contents.appendingPathComponent("MacOS/PanelHelper"))
+        }
+        let deps = UpdateInstallerDependencies(
+            listArchiveEntries: { _ in entries.value },
+            extract: extractFakeApp,
+            verifyCodeSignature: { _ in },
+            architecture: { _ in "arm64" },
+            launchHelper: { _, args in launched.value.append(args) }
+        )
+        let installer = UpdateInstaller(dependencies: deps)
+        let exp = AppBundleExpectation(bundleIdentifier: "com.liuzhon4.hop", version: "0.5.0", architecture: "arm64")
+        try installer.install(downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL), release: release, plan: plan, expectation: exp, publicKeyBase64: pub)
+        try expectEqual(launched.value.count, 1, "helper launched once")
+        try expectEqual(launched.value[0].count, 5, "helper receives 5 args")
+        try expect(launched.value[0][2].hasSuffix("Hop.app"), "helper receives located app path")
+        try expect(fm.fileExists(atPath: plan.scriptURL.path), "install script written")
+        try expect(try String(contentsOf: plan.scriptURL, encoding: .utf8).contains("HOP_OPEN_CMD"), "script content")
+
+        launched.value.removeAll()
+        entries.value = ["../evil"]
+        try expectThrows("unsafe entry") {
+            try installer.install(downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL), release: release, plan: InstallPlan.make(appURL: plan.appURL, parentPID: 99, uuid: UUID()), expectation: exp, publicKeyBase64: pub)
+        }
+        try expect(launched.value.isEmpty, "no helper launch on unsafe entry")
+
+        entries.value = ["Hop.app/Contents/Info.plist"]
+        try expectThrows("bad signature") {
+            try installer.install(
+                downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL),
+                release: release,
+                plan: InstallPlan.make(appURL: plan.appURL, parentPID: 99, uuid: UUID()),
+                expectation: exp,
+                publicKeyBase64: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+            )
+        }
+        try expect(launched.value.isEmpty, "no helper launch on bad signature")
     }
 
     static func testStateSnapshot() throws {

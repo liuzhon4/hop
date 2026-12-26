@@ -5,6 +5,27 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- 应用内更新：在 设置 → 更新 点击“下载并安装更新”后，从 GitHub Releases 下载 `Hop-<version>.zip` 与 `.sig`，校验 SHA-256、Ed25519 签名、归档路径安全、版本/架构与代码签名，再由本地更新助手原子替换（失败自动回滚）、清除隔离属性并重启；自动检查只获取版本元数据，不自动下载或安装。
+- 自签名发布证书 `Hop Release Signing`：同一证书签名的版本之间更新后 macOS 仍视为同一 App，辅助功能授权保留；新增 `PANEL_HELPER_RELEASE_SIGN=1` 发布门禁（非 ad-hoc 身份、DR 含 `certificate leaf`、`HopUpdatePublicKey` 非空）与 `sign-update.sh` 更新包签名工具。
+- 设置界面重做：780×600 固定窗口与 196 pt 侧边栏（权限与模式 / 更新 / 关于）；权限页含 Hero 状态卡、2×2 状态瓦片、授权模式对比卡（可折叠详细说明）与首次使用步骤条；更新页含版本 Hero、可用更新卡、下载/校验/安装进度、失败横幅（含在 Finder 中显示）、自动检查、成功横幅与签名/隐私说明；关于页重排。
+- 启动展示策略：`LaunchPresentationPolicy` 统一决定首次配置引导（优先）或更新成功横幅；`lastUpdatedToVersion` 仅在本次启动内存中播种并立即清空磁盘值。
+- 开发测试工具：`UpdateHarness` CLI（不进入 App 包）与 `run-update-e2e.sh` 端到端更新安装验证。
+- `HelperSettings` 新增 `lastUpdatedToVersion`。
+
+### 变更
+
+- 更新检查只请求 GitHub Releases API 元数据；下载与安装永远由用户点击触发；网络访问仅限 `github.com` / `*.githubusercontent.com`（含重定向白名单）。
+- 设置窗口菜单语义：`设置…` 保持当前栏，`辅助功能权限` 强制回到权限页，`检查更新…` 打开更新页并仅在允许时触发检查；窗口最小化时暂停状态轮询。
+- 文档更新：README / README.en / PRIVACY / ARCHITECTURE / RELEASING / PanelHelper README 说明应用内更新、自签名证书、更新签名工具、测试数量（44 项）与 v0.5.0 一次性手动安装过渡。
+
+### 修复
+
+- 设置窗口自动展示不再使用已弃用的 `NSApp.activate(ignoringOtherApps:)`；下载/检查错误文案覆盖新的更新元数据与安装错误类型。
+
 ## [0.4.0] - 2026-12-26
 
 ### 新增

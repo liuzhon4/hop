@@ -36,9 +36,10 @@ When you upload a file or press ⌘O, macOS opens a native file panel — usuall
 - **Selectable targets** — with multiple windows, click any row to change the target. Folders you are already in or that are empty are marked and cannot be confirmed; your selection is never silently skipped.
 - **Once per panel** — each new open panel prompts again; the same panel is navigated at most once.
 - **Fail-closed by design** — Save panels, custom file pickers, multiple panels, truncated snapshots, unmatched windows or panels without directory evidence are ignored without prompting or sending any key events. Empty target folders and missing Finder windows are skipped; if you are already in the target folder, it only says so.
-- **Settings window** — the menu bar's **Settings…** opens a three-tab window: Permissions & Modes (plain-language explanation of both authorization modes plus live status checks), Updates, and About. On first use, and after an update leaves Hop unauthorized, the first-use guide opens automatically.
-- **Update notices** — checks GitHub Releases on launch and every 24 hours (can be turned off in Settings). A new version only shows a notice and opens the release page; you download and install it manually — Hop never downloads or replaces itself.
-- **Local, no telemetry** — uses public Accessibility / CoreGraphics APIs only. No Screen Recording, Input Monitoring, Full Disk Access, or Apple Events. The only network access is the optional GitHub Releases update check (notice only, manual download); no other network access.
+- **Settings window** — the menu bar's **Settings…** opens a 780×600 sidebar window: Permissions & Modes (plain-language explanation of both authorization modes, live status cards and setup steps), Updates (in-app download/install, progress, failure and success banners), and About. On first use, and after a version change leaves Hop unauthorized, the first-use guide opens automatically. “Settings…” keeps the current tab; “Accessibility permission” jumps straight to Permissions & Modes.
+- **In-app updates** — checks GitHub Releases on launch and every 24 hours (can be turned off in Settings). When a new version is available, click “下载并安装更新” (Download & Install Update) in the Updates tab; Hop downloads `Hop-<version>.zip` and `.sig`, verifies SHA-256, Ed25519 signature, archive paths, version/architecture and code signature, then a local update helper atomically swaps the app (rolling back on failure) and relaunches it — no browser or manual replacement needed. Automatic checks fetch release metadata only; download and install happen only after you click.
+- **Self-signed release certificate** — starting with v0.5.0, release builds are signed with a self-signed code signing certificate (`Hop Release Signing`). Updates signed by the same certificate keep the same code identity, so macOS preserves Accessibility grants across updates.
+- **Local, no telemetry** — uses public Accessibility / CoreGraphics APIs only. No Screen Recording, Input Monitoring, Full Disk Access, or Apple Events. Network access is limited to update checks and in-app update downloads from GitHub (`github.com` and `*.githubusercontent.com` redirects); no account or device information is sent.
 
 ## Download & Install
 
@@ -46,11 +47,15 @@ When you upload a file or press ⌘O, macOS opens a native file panel — usuall
 
 Download `Hop-*.zip` from **[Releases](https://github.com/liuzhon4/hop/releases/latest)**, unzip it and move `轻跳.app` to your Applications folder.
 
-> Release builds are **ad-hoc signed** development builds (no Apple Developer ID, not notarized). On first launch, right-click `轻跳.app` → **Open**. If macOS still blocks it, run:
+> **One-time transition for v0.5.0**: upgrading from v0.4.x (ad-hoc signed) to v0.5.0 (self-signed certificate) requires one manual download/install and one re-authorization step. Starting with v0.5.0, click “下载并安装更新” (Download & Install Update) in **Settings → Updates**; no browser or manual replacement is needed, and in-app updates between self-signed versions preserve Accessibility grants.
+>
+> Release builds are signed with the self-signed `Hop Release Signing` certificate (no Apple Developer ID, not notarized). On first launch, right-click `轻跳.app` → **Open**. If macOS still blocks it, run:
 >
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/轻跳.app
 > ```
+>
+> In-app updates remove the quarantine attribute from the replaced app automatically.
 
 ### Build from source
 
@@ -96,8 +101,8 @@ The menu bar icon offers four entries: **Accessibility permission**, **Settings�
 
 - Requires **Accessibility** permission only (checked per target app on macOS 27.3+, or granted as a global override by you in System Settings) — not Screen Recording, Input Monitoring, Full Disk Access, or Apple Events.
 - The settings window only reads authorization status and never triggers a permission prompt; only clicking “Open System Settings” requests access.
-- No telemetry, no auto-install; the only network access is the GitHub Releases update check (notice only, manual download), which sends no account or device information.
-- Current builds are ad-hoc signed: after manually installing a new version macOS treats it as a new app, so complete the first-use setup again (the settings window opens the guide automatically).
+- No telemetry, no silent downloads, no automatic installation. Automatic checks fetch only GitHub Releases metadata; Hop downloads the update package and signature and replaces the app only after you click “Download & Install Update”. Network access is limited to `github.com` / `*.githubusercontent.com`; no account or device information is sent.
+- Starting with v0.5.0, release builds are signed with the self-signed `Hop Release Signing` certificate: in-app updates between self-signed versions preserve Accessibility grants. Upgrading from the older ad-hoc builds (≤ 0.4.x) to v0.5.0 requires completing first-use authorization once again (the settings window opens the guide automatically).
 - Navigation keys (`⌘⇧G` → type path → `Return`) are sent only after you click **是**.
 - Logged paths are redacted by default (only the last path component is kept); detailed paths are off by default.
 - See [docs/PRIVACY.md](docs/PRIVACY.md) for details.
@@ -105,6 +110,7 @@ The menu bar icon offers four entries: **Accessibility permission**, **Settings�
 ## Known Limitations
 
 - Tested only on macOS 27.3 (Build 26C62) arm64; minimum supported version is macOS 14.
+- No Apple Developer ID and not notarized: the first install still requires right-click → Open or removing the quarantine attribute. The self-signed certificate is not trusted by the system, but keeps the app's code identity (and TCC/Accessibility grants) stable across updates.
 - On macOS 27.3 the “Override System Protections” review page lists five global risks (all data, photos, browsing history, input monitoring). That is the system's generic warning for controlling the entire Mac and all apps, not permissions Hop requests; choose it only if you want Hop to work in every app, otherwise use “Choose Apps”.
 - Only apps exposing the standard native `open-panel` structure are supported; other panel types fail closed (no prompt).
 - While Finder is focused the floating window hides; it reappears with the updated path when you return to the panel. Separate-Space Finder windows, Stage Manager, and full-screen were not individually verified.
@@ -131,8 +137,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 ## Development & Testing
 
 ```bash
-# PanelHelper core tests (34 tests)
+# PanelHelper core tests (44 tests)
 swift run --package-path PanelHelper PanelHelperCoreTests
+
+# Update install end-to-end check (temp directory: sign, verify, atomic swap, failure rollback)
+./PanelHelper/scripts/run-update-e2e.sh
 
 # PanelProbe core tests (159 tests); build axprobe first
 swift build --package-path PanelProbe --product axprobe

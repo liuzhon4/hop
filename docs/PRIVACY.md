@@ -47,25 +47,45 @@ When permission is not granted for a target app, Hop does not detect that
 app's panels, does not show the floating prompt, and does not send any key
 events.
 
-## Update checks and network
+## Update checks, in-app downloads and network
 
-Hop contains no analytics, crash reporting, telemetry, accounts or auto-install
-code. The only network request it can make is an update check:
+Hop contains no analytics, crash reporting, telemetry or accounts. Network
+access happens only for update checks and for in-app updates you explicitly
+start:
 
-- **Endpoint**: `GET https://api.github.com/repos/liuzhon4/hop/releases/latest`
-- **When**: 5 seconds after launch when “启动时自动检查更新” is on and the last
-  successful check was ≥ 24 hours ago (re-checked hourly afterwards); or when
-  you click “立即检查” / “检查更新…”. With automatic checks off, no automatic
-  request is made.
-- **Headers**: `Accept: application/vnd.github+json`,
-  `User-Agent: Hop/<version>`, `X-GitHub-Api-Version: 2022-11-28`.
-- **What is not sent**: no account, device identifier, usage data or query
-  parameters. An ephemeral `URLSession` is used with no cookies and no cache.
-  GitHub, as the host, still sees your IP address as with any HTTPS request.
-- **What is done with the response**: compares the release tag with the current
-  version and may show release notes. “前往 GitHub 下载” opens the validated
-  `https://github.com/liuzhon4/hop/releases/...` page in your default browser.
-  Hop never downloads, replaces or executes an update itself.
+- **Metadata check** — `GET https://api.github.com/repos/liuzhon4/hop/releases/latest`
+  - **When**: 5 seconds after launch when “启动时自动检查更新” is on and the last
+    check was ≥ 24 hours ago (re-checked hourly afterwards); or when you click
+    “立即检查” / “检查更新…”. With automatic checks off, no automatic request is
+    made.
+  - **Headers**: `Accept: application/vnd.github+json`, `User-Agent: Hop/<version>`,
+    `X-GitHub-Api-Version: 2022-11-28`.
+  - **Response handling**: compares the release tag with the current version and
+    may show release notes. Automatic checks fetch metadata only; they never
+    download or install anything.
+- **In-app download and install** — only after you click “下载并安装更新” (or
+  confirm the “发现新版本” alert):
+  - Downloads the validated `Hop-<version>.zip` asset from
+    `https://github.com/liuzhon4/hop/releases/download/...` and its
+    `Hop-<version>.zip.sig` signature asset. Redirects are followed only to
+    `github.com` or hosts ending in `.githubusercontent.com`; any other redirect
+    is rejected.
+  - Uses an ephemeral `URLSession` with no cookies and no cache; the same
+    `User-Agent: Hop/<version>` is sent. No account, device identifier, usage
+    data or query parameters are sent. GitHub, as the host, still sees your IP
+    address as with any HTTPS request.
+  - Verifies the SHA-256 digest from the release metadata, the Ed25519 signature
+    against the `HopUpdatePublicKey` bundled in `Info.plist`, archive paths,
+    bundle identifier/version/architecture, and the code signature of the new
+    app before replacing anything. Automatic checks and manual checks never
+    download or install updates by themselves.
+- **Local replacement**: after verification, Hop writes an install script in a
+  same-volume staging directory, launches it detached, and quits. The helper
+  waits for Hop to exit, moves the old app to a backup, moves the new app into
+  place, strips the quarantine attribute, reopens Hop, and removes the backup
+  and staging directory; if the swap fails it restores the backup and cleans
+  up. Everything happens locally with your user privileges; no elevation or
+  helper daemon is installed.
 
 ## What is read
 
@@ -86,8 +106,9 @@ code. The only network request it can make is an update check:
 
 | Location | Content |
 |---|---|
-| `~/Library/Application Support/com.liuzhon4.hop/settings.json` | `onboardingShown`, `logDetailedPaths`, `autoCheckUpdates`, `lastUpdateCheckAt`, `skippedUpdateVersion`, `notifiedUpdateVersion`, `lastLaunchedVersion` (detailed-path logging is off by default). |
-| `~/Library/Logs/PanelHelper/panel-helper.log` | Local diagnostic events (panel detected, prompt shown/confirmed/declined, navigation result). Paths are redacted by default to `…/<last component>`. |
+| `~/Library/Application Support/com.liuzhon4.hop/settings.json` | `onboardingShown`, `logDetailedPaths`, `autoCheckUpdates`, `lastUpdateCheckAt`, `skippedUpdateVersion`, `notifiedUpdateVersion`, `lastLaunchedVersion`, `lastUpdatedToVersion` (detailed-path logging is off by default; `lastUpdatedToVersion` is cleared on the next launch after the success banner is seeded in memory). |
+| System temporary directory (`…/TemporaryItems/HopUpdate-<UUID>/`) | Only during an in-app update: the downloaded `Hop-<version>.zip` and `.sig`, plus a same-volume `.hop-update-*` staging directory and script beside the installed app. Removed on cancel or failure; staging/backup are removed by the helper after a successful swap (the completed download in the system temp directory may remain until macOS cleans temporary files). |
+| `~/Library/Logs/PanelHelper/panel-helper.log` | Local diagnostic events (panel detected, prompt shown/confirmed/declined, navigation result, update checks/install outcomes). Paths are redacted by default to `…/<last component>`. |
 | `~/.hop/safety-store/` | Generation-token ledger and cross-process lock for navigation safety (directory mode `0700`). |
 | `~/Library/Application Support/com.liuzhon4.hop/shared-folder.json` | Legacy shared-folder bridge, only if written by `scripts/publish-folder.py`; not used by the current UI. |
 | `PANEL_HELPER_STATE_FILE` (only when the env var is set) | Debug/state snapshot for tests. |

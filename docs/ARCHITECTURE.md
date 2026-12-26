@@ -27,11 +27,17 @@ hop/
 
 | Component | Responsibility |
 |---|---|
-| `AppDelegate.swift` | Owns the 250 ms poll loop. Reloads settings on change, resolves the Finder window folders (throttled when no panel is open), polls the panel detector, tracks the selected target, updates the floating prompt and status item, handles select/confirm/decline. Also collects `AccessibilityStatus` (per-target checks, global override flag, `CGPreflightPostEventAccess`), tracks the last non-Hop/non-System-Settings frontmost app, opens the settings window, and runs the first-use/post-update launch guide. |
+| `AppDelegate.swift` | Owns the 250 ms poll loop. Reloads settings on change, resolves the Finder window folders (throttled when no panel is open), polls the panel detector, tracks the selected target, updates the floating prompt and status item, handles select/confirm/decline. Also collects `AccessibilityStatus` (per-target checks, global override flag, `CGPreflightPostEventAccess`), tracks the last non-Hop/non-System-Settings frontmost app, wires the status-item callbacks (`onOpenPermissions`, `onOpenSettings`, `onCheckUpdates`) and `UpdateController` (downloader, installer, `HopUpdatePublicKey`), and runs the 0.35 s launch presentation (`LaunchPresentationPolicy`: permissions guide > update-success banner > none) that seeds and clears `lastUpdatedToVersion`. |
 | `FloatingPanelController.swift` | Renders the non-activating floating prompt (`.nonactivatingPanel`, borderless, floating level, joins all Spaces, full-screen auxiliary). Shows the target path and **是 / 否** buttons; with multiple Finder windows renders a selectable row list (up to 5 visible rows plus scrolling) while staying non-activating. |
-| `StatusItemController.swift` | Menu bar item with Accessibility permission status, **设置…**, **检查更新…** (or **有新版本 vX.Y.Z…**) and **退出 轻跳**. |
-| `SettingsWindowController.swift` / `SettingsView.swift` / `SettingsViewModel.swift` | SwiftUI settings window hosted in an `NSWindow`: 权限与模式 (status card, mode explanations, first-use steps), 更新 (auto-check toggle, check now, release notes, download link, skip version), 关于. Polls permission status every second while visible and reflects `UpdateController` state. |
-| `UpdateController.swift` | Notification-only update checks: launch + 24 h schedule, manual checks, `HelperSettings` persistence, one-time `NSAlert` per new version, menu title updates; never downloads or installs an update. |
+| `StatusItemController.swift` | Menu bar item with Accessibility permission status (`onOpenPermissions`), **设置…** (`onOpenSettings`, keeps the current settings tab), **检查更新…** (or **有新版本 vX.Y.Z…**, opens Updates and checks only when allowed) and **退出 轻跳**. |
+| `SettingsWindowController.swift` / `SettingsView.swift` / `PermissionsSettingsView.swift` / `UpdatesSettingsView.swift` / `AboutSettingsView.swift` / `SettingsComponents.swift` / `SettingsViewModel.swift` | SwiftUI settings window hosted in a fixed 780×600 `NSWindow` with a 196 pt material sidebar and three pages: 权限与模式 (hero status card, 2×2 status tiles, mode comparison cards with collapsible details, setup stepper), 更新 (version hero, available update card, progress card, failure banner, auto-check toggle, success banner, signature/privacy footer), 关于. Polls permission status every second while visible (paused while minimized); reflects `UpdateState`, `AppSignature.current()` and `HopUpdatePublicKey` configuration. `show(tab:)` with `nil` keeps the current tab. |
+| `UpdateController.swift` | Update state machine and orchestration: launch + 24 h metadata checks, manual checks, one-time auto-notify alert, skip/unskip, in-app `downloadAndInstall` (install-obstacle pre-check → `.downloading` → `.verifying` → obstacle re-check → `UpdateInstaller` → `.installing` → persist `lastUpdatedToVersion` → terminate), cancel restoring skipped state, a 0.4 s restart delay, and error mapping for update-check/download/install errors. Auto-check never downloads or installs. |
+| `UpdateVerification.swift` | `PayloadVerifier` (streaming SHA-256, Ed25519), `ArchivePathValidator`, `AppBundleValidator` (bundle id/version/architecture/symlink escape/codesign), `SystemCodeSignatureVerifier`, `SystemArchitectureProvider`. |
+| `UpdateDownloading.swift` | `UpdateDownloading` protocol and `URLSessionUpdateDownloader`: sequential zip + `.sig` downloads into `HopUpdate-<UUID>/`, progress, cancellation, redirect allowlist (`github.com` / `*.githubusercontent.com`), ephemeral no-cookie session. |
+| `UpdateInstaller.swift` | `InstallObstacleDetector` (App Translocation / unwritable parent), `InstallPlan` + safe `install.sh` template, `UpdateInstaller` pipeline (digest → Ed25519 → archive path safety → `ditto` extraction → bundle validation → script → detached helper launch) with staging cleanup and same-volume backup/rollback. |
+| `UpdateState.swift` | Pure update phase model (`UpdateState.Phase`, `canStartCheck`, `hasPendingUpdate`, `menuTitle`, `restoreAvailableAfterCancel`) and `LaunchPresentationPolicy`. |
+| `AppSignature.swift` (PanelProbeCore) | Runtime code-signing kind detection via `SecCodeCopySelf` + `SecCodeCopySigningInformation`: ad-hoc / self-signed / Developer ID / unknown, used for UI copy about whether Accessibility grants survive updates. |
+| `UpdateHarness` (dev-only executable) | CLI under `PanelHelper/Sources/UpdateHarness/` that runs verification or starts the install helper against local fixtures; not copied into `轻跳.app` and not part of the app bundle. |
 | `PanelDetector` | Reads the frontmost app's Accessibility snapshot, classifies it as a native open panel and produces a `PanelObservation` (generation token, bundle ID, PID, app name, window number, frame, directory evidence). Never mutates UI. |
 | `FolderSourceResolver` | Resolves every open Finder window's current directory via Accessibility (`FinderFolderReader.folderURLs`), focused window first, de-duplicated and bounded; windows without a consistent directory chain are skipped. |
 | `ConfirmPrompt` | Pure function that maps observation + candidate targets (ready / empty / already-at-target) + selected target + permission + navigation state to prompt content and status text. Decline is remembered per token as the candidate-path signature, so a changed folder list re-prompts. |
@@ -43,9 +49,11 @@ UI** (kept for the safety core and tests): `AutoLocate`, `AttemptedTokenStore`,
 `LoginItem`, `SharedFolderBridge` / `FolderSourceKind.manual` / `.shared`.
 
 `PanelHelperCore` also contains `AccessibilityStatus` (authorization mode
-evaluation, external-app tracking filter, launch-guide policy) and
-`UpdateChecking` (`SemanticVersion`, `GitHubReleaseDecoder`, `UpdateEvaluator`,
-`UpdateSchedule`, `UpdateAlertPolicy`, `GitHubReleaseClient`).
+evaluation, external-app tracking filter, launch-guide policy),
+`UpdateChecking` (`SemanticVersion`, `ReleaseAsset`, `GitHubReleaseDecoder`,
+`UpdateEvaluator`, `UpdateSchedule`, `UpdateAlertPolicy`, `GitHubReleaseClient`),
+and the update modules listed in the table above (`UpdateState`,
+`UpdateVerification`, `UpdateDownloading`, `UpdateInstaller`).
 
 ## PanelProbe (core library + probes)
 
@@ -61,6 +69,10 @@ navigation engine:
   apps); `isTrustedForAllApplications()` checks the separate global override
   (`kAXTrustedCheckTargetAllApplications`); earlier systems use the global
   Accessibility check. Hop never asks to control all applications by itself.
+- **Signing kind** (`AppSignature`): reads the running app's own signing
+  information (`kSecCodeInfoCertificates`, `kSecCodeInfoTeamIdentifier`) to
+  classify the build as ad-hoc, self-signed, Developer ID or unknown; drives
+  whether the UI says Accessibility grants are preserved after an update.
 - **Classification** (`PanelClassifier`): requires a unique `AXWindow`/`AXSheet`
   with identifier `open-panel`, native Cancel/Open button pair, `ListView` rows
   whose `AXURL` proves a consistent directory, no selected row, non-truncated
@@ -125,10 +137,23 @@ Two executables live alongside the library:
 - Key events (`⌘⇧G`, `Return`) are posted only after explicit user confirmation
   and an authorized manifest; the `ReturnLease` bounds the time between
   verification and Return.
-- No telemetry. The only network access is the update check against GitHub
-  Releases metadata (notification only; no download or install). Panel reading,
-  classification and navigation use only public Accessibility and CoreGraphics
-  APIs.
+- No telemetry. Automatic update checks read GitHub Releases metadata only and
+  never download or install; download and install run only after an explicit
+  user click. Metadata, download URLs and redirects are validated (https,
+  `github.com`, `/liuzhon4/hop/releases/download/`, redirect hosts limited to
+  `github.com` / `*.githubusercontent.com`). Panel reading, classification and
+  navigation use only public Accessibility and CoreGraphics APIs.
+- Update installation fails closed: SHA-256 digest, Ed25519 signature (when
+  `HopUpdatePublicKey` is configured), archive path safety, bundle
+  identifier/version/architecture, symlink containment and `codesign --verify
+  --deep --strict` must all pass before a helper is launched. Staging and
+  backup live on the same volume as the installed app; the old app is moved to
+  a backup first, a failed move restores it, and the helper never escalates
+  privileges or waits on the app for more than 30 seconds.
+- The launch presentation is decided once: `LaunchPresentationPolicy` gives the
+  permissions guide priority on first run / version change when unauthorized,
+  otherwise shows a one-session update-success banner seeded from
+  `lastUpdatedToVersion` (cleared from disk immediately at launch).
 
 ## Environment variables
 
@@ -139,15 +164,21 @@ Two executables live alongside the library:
 | `PANEL_HELPER_STATE_FILE` | App | Write a JSON debug state snapshot for tests/diagnostics. |
 | `PANEL_HELPER_SHARED_FOLDER_FILE` | Core (legacy) | Override shared-folder bridge file. |
 | `PANEL_HELPER_FOLDER` | Tests | Override folder path in unit tests. |
-| `PANEL_HELPER_SIGN_IDENTITY` | `PanelHelper/scripts/build.sh` | Codesign identity (default ad-hoc `-`). |
-| `PANEL_HELPER_NOTARY_PROFILE` | `PanelHelper/scripts/build.sh` | `notarytool` keychain profile for notarization. |
+| `PANEL_HELPER_SIGN_IDENTITY` | `PanelHelper/scripts/build.sh` | Codesign identity (default ad-hoc `-`; self-signed release uses `Hop Release Signing`). |
+| `PANEL_HELPER_RELEASE_SIGN` | `PanelHelper/scripts/build.sh` | Set to `1` to enforce the release-signing gate (non-ad-hoc identity, DR with `certificate leaf`, non-empty `HopUpdatePublicKey`). |
+| `PANEL_HELPER_NOTARY_PROFILE` | `PanelHelper/scripts/build.sh` | `notarytool` keychain profile for notarization (Developer ID builds). |
 | `PANEL_HELPER_ENTITLEMENTS` | `PanelHelper/scripts/build.sh` | Entitlements file for hardened runtime signing. |
+| `HOP_OPEN_CMD` | install helper script (tests) | Override the `open` command used after replacement (e.g. `/usr/bin/true` in E2E tests). |
+| `HOP_WAIT_TICKS` | install helper script (tests) | Override the wait loop limit (default 300 ticks ≈ 30 s). |
 | `PANEL_HELPER_INTEGRATION_OUT` | E2E script | Override integration report output directory. |
 
 ## Testing layers
 
 1. **Core unit tests** (fast, no UI):
-   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 34 tests.
+   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 44 tests.
+   - `./PanelHelper/scripts/run-update-e2e.sh` — update verification/install
+     end-to-end script (temporary fixtures; checks signature/digest failures and
+     atomic swap/rollback).
    - `swift build --package-path PanelProbe --product axprobe` then
      `swift run --package-path PanelProbe PanelProbeCoreTests` — 159 tests
      (the CLI-related tests look for `axprobe` next to the test executable).

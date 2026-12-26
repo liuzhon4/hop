@@ -113,6 +113,7 @@ enum PanelHelperCoreTests {
             ("settings update fields default and migrate", testHelperSettingsUpdateFields),
             ("semantic version parses and compares", testSemanticVersion),
             ("github release decoder validates metadata", testGitHubReleaseDecoder),
+            ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
@@ -1106,6 +1107,22 @@ enum PanelHelperCoreTests {
         try expect(!UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: "0.4.0", notifiedVersion: nil), "skipped does not notify")
         try expect(!UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: nil, notifiedVersion: "0.4.0"), "same version notifies once")
         try expect(UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: nil, notifiedVersion: "0.3.0"), "newer version notifies again")
+    }
+
+    static func testSystemSettingsLaunchAlwaysOpensPane() throws {
+        var opened: [URL] = []
+        let trusted = SystemSettingsLaunch.openAccessibilityPane(
+            requestAccess: { true },
+            openURL: { opened.append($0) }
+        )
+        try expect(trusted, "returns request result")
+        try expectEqual(opened, [SystemSettingsLaunch.accessibilityURL], "opens pane even when already authorized")
+        var openedAgain: [URL] = []
+        _ = SystemSettingsLaunch.openAccessibilityPane(
+            requestAccess: { false },
+            openURL: { openedAgain.append($0) }
+        )
+        try expectEqual(openedAgain, [SystemSettingsLaunch.accessibilityURL], "opens pane when unauthorized")
     }
 
     static func testStateSnapshot() throws {

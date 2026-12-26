@@ -308,10 +308,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func requestAccessibility() {
         let targets = accessibilityRequestTargets()
-        let trusted = AccessibilityPermission.requestAccess(for: targets)
-        if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        let trusted = SystemSettingsLaunch.openAccessibilityPane(
+            requestAccess: { AccessibilityPermission.requestAccess(for: targets) },
+            openURL: { NSWorkspace.shared.open($0) }
+        )
         logger.log("accessibility_request", detail: "trusted=\(trusted) targets=\(targets.count)")
         refreshUI()
     }

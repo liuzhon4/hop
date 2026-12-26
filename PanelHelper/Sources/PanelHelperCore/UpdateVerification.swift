@@ -55,6 +55,8 @@ public struct AppBundleExpectation: Equatable, Sendable {
 public enum AppBundleValidationError: Error, Equatable, Sendable {
     case appNotFound
     case multipleApps
+    case symlinkedAppBundle
+    case appOutsideExtractionRoot
     case invalidBundleIdentifier(String)
     case versionMismatch(expected: String, actual: String)
     case architectureMismatch(expected: String, actual: String)
@@ -104,15 +106,20 @@ public enum AppBundleValidator {
             options: []
         ).filter { $0.lastPathComponent != "__MACOSX" && !$0.lastPathComponent.hasPrefix("._") }
 
+        if topLevel.contains(where: { $0.pathExtension == "app" && isSymbolicLink($0) }) {
+            throw AppBundleValidationError.symlinkedAppBundle
+        }
         let topLevelApps = topLevel.filter { isAppBundle($0, manager: manager) }
         if topLevelApps.count > 1 {
             throw AppBundleValidationError.multipleApps
         }
         if let app = topLevelApps.first {
-            return app
+            let located = try validateContainment(app, in: extractionRoot)
+            return located
         }
 
         let wrappers = topLevel.filter { url in
+            guard !isSymbolicLink(url) else { return false }
             var isDirectory = ObjCBool(false)
             return manager.fileExists(atPath: url.path, isDirectory: &isDirectory)
                 && isDirectory.boolValue
@@ -125,14 +132,18 @@ public enum AppBundleValidator {
             at: wrapper,
             includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
             options: []
-        ).filter { $0.lastPathComponent != "__MACOSX" && !$0.lastPathComponent.hasPrefix("._") && isAppBundle($0, manager: manager) }
-        if nested.count > 1 {
+        ).filter { $0.lastPathComponent != "__MACOSX" && !$0.lastPathComponent.hasPrefix("._") }
+        if nested.contains(where: { $0.pathExtension == "app" && isSymbolicLink($0) }) {
+            throw AppBundleValidationError.symlinkedAppBundle
+        }
+        let nestedApps = nested.filter { isAppBundle($0, manager: manager) }
+        if nestedApps.count > 1 {
             throw AppBundleValidationError.multipleApps
         }
-        guard let app = nested.first else {
+        guard let app = nestedApps.first else {
             throw AppBundleValidationError.appNotFound
         }
-        return app
+        return try validateContainment(app, in: extractionRoot)
     }
 
     public static func validate(
@@ -141,6 +152,9 @@ public enum AppBundleValidator {
         verifyCodeSignature: (URL) throws -> Void = SystemCodeSignatureVerifier.verify,
         architectureProvider: (URL) -> String? = SystemArchitectureProvider.architecture
     ) throws {
+        guard !isSymbolicLink(appURL) else {
+            throw AppBundleValidationError.symlinkedAppBundle
+        }
         let manager = FileManager.default
         let bundleRoot = appURL.standardizedFileURL.resolvingSymlinksInPath()
         guard isAppBundle(appURL, manager: manager),
@@ -178,9 +192,26 @@ public enum AppBundleValidator {
     }
 
     private static func isAppBundle(_ url: URL, manager: FileManager) -> Bool {
-        guard url.pathExtension == "app" else { return false }
+        guard url.pathExtension == "app", !isSymbolicLink(url) else { return false }
         var isDirectory = ObjCBool(false)
         return manager.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    private static func isSymbolicLink(_ url: URL) -> Bool {
+        if let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey]), values.isSymbolicLink == true {
+            return true
+        }
+        return (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
+    }
+
+    private static func validateContainment(_ url: URL, in extractionRoot: URL) throws -> URL {
+        let resolvedRoot = extractionRoot.standardizedFileURL.resolvingSymlinksInPath().path
+        let resolvedURL = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let prefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
+        guard resolvedURL.hasPrefix(prefix), resolvedURL != resolvedRoot else {
+            throw AppBundleValidationError.appOutsideExtractionRoot
+        }
+        return url
     }
 
     private static func validateSymlinks(in appURL: URL, bundleRoot: URL, manager: FileManager) throws {

@@ -23,6 +23,7 @@ final class UpdateController: NSObject {
     private var downloadTask: Task<Void, Never>?
     private var activeDownloadID: UUID?
     private var activeDownloadDirectory: URL?
+    private var activeCancellation: InstallCancellation?
     private var phaseBeforeCheck: UpdateState.Phase?
 
     init(
@@ -81,6 +82,8 @@ final class UpdateController: NSObject {
         repeatingTimer = nil
         checkTask?.cancel()
         checkTask = nil
+        _ = activeCancellation?.cancel()
+        activeCancellation = nil
         downloadTask?.cancel()
         downloadTask = nil
         activeDownloadID = nil
@@ -157,8 +160,10 @@ final class UpdateController: NSObject {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("HopUpdate-\(UUID().uuidString)", isDirectory: true)
         let id = UUID()
+        let cancellation = InstallCancellation()
         activeDownloadID = id
         activeDownloadDirectory = directory
+        activeCancellation = cancellation
         state.phase = .downloading(release, progress: 0)
         notify()
 
@@ -192,6 +197,7 @@ final class UpdateController: NSObject {
                     self.downloadTask = nil
                     self.activeDownloadID = nil
                     self.activeDownloadDirectory = nil
+                    self.activeCancellation = nil
                     self.state.phase = .failed(release, message: obstacle.message, downloadedFile: downloaded.zipURL)
                     self.notify()
                     return
@@ -214,7 +220,8 @@ final class UpdateController: NSObject {
                             release: release,
                             plan: plan,
                             expectation: expectation,
-                            publicKeyBase64: publicKey
+                            publicKeyBase64: publicKey,
+                            cancellation: cancellation
                         )
                     }.value
                     installResult = .success(())
@@ -223,8 +230,9 @@ final class UpdateController: NSObject {
                 }
 
                 guard self.activeDownloadID == id, !Task.isCancelled else {
-                    try? FileManager.default.removeItem(at: plan.stagingDirectory)
-                    try? FileManager.default.removeItem(at: directory)
+                    if case .failure = installResult {
+                        try? FileManager.default.removeItem(at: plan.stagingDirectory)
+                    }
                     return
                 }
 
@@ -233,6 +241,7 @@ final class UpdateController: NSObject {
                     self.downloadTask = nil
                     self.activeDownloadID = nil
                     self.activeDownloadDirectory = nil
+                    self.activeCancellation = nil
                     self.state.phase = .installing(release)
                     self.notify()
                     _ = try? self.settingsStore.setLastUpdatedToVersion(release.version.description)
@@ -241,6 +250,7 @@ final class UpdateController: NSObject {
                 case .failure(let error):
                     self.downloadTask = nil
                     self.activeDownloadID = nil
+                    self.activeCancellation = nil
                     let keepZip = self.downloadedFileForError(error, zipURL: downloaded.zipURL)
                     if keepZip == nil {
                         try? FileManager.default.removeItem(at: directory)
@@ -258,6 +268,7 @@ final class UpdateController: NSObject {
                 self.downloadTask = nil
                 self.activeDownloadID = nil
                 self.activeDownloadDirectory = nil
+                self.activeCancellation = nil
                 if Task.isCancelled || Self.isCancellation(error) {
                     self.state.restoreAvailableAfterCancel(release)
                 } else {
@@ -276,9 +287,13 @@ final class UpdateController: NSObject {
         default:
             return
         }
+        guard let cancellation = activeCancellation, cancellation.cancel() else {
+            return
+        }
         let directory = activeDownloadDirectory
         activeDownloadID = nil
         activeDownloadDirectory = nil
+        activeCancellation = nil
         downloadTask?.cancel()
         downloadTask = nil
         if let directory {

@@ -10,7 +10,7 @@
 ### 新增
 
 - 应用内更新：在 设置 → 更新 点击“下载并安装更新”后，从 GitHub Releases 下载 `Hop-<version>.zip` 与 `.sig`，校验 SHA-256、Ed25519 签名、归档路径安全、版本/架构与代码签名，再由本地更新助手原子替换（失败自动回滚）、清除隔离属性并重启；自动检查只获取版本元数据，不自动下载或安装。
-- 自签名发布证书 `Hop Release Signing`：同一证书签名的版本之间更新后 macOS 仍视为同一 App，辅助功能授权保留；新增 `PANEL_HELPER_RELEASE_SIGN=1` 发布门禁（非 ad-hoc 身份、DR 含 `certificate leaf`、`HopUpdatePublicKey` 非空）与 `sign-update.sh` 更新包签名工具。
+- 自签名发布证书 `Hop Release Signing`：同一证书签名的版本之间更新后 macOS 仍视为同一 App（DR 证书叶哈希跨版本不变），预期保留辅助功能授权；新增 `PANEL_HELPER_RELEASE_SIGN=1` 发布门禁（非 ad-hoc 身份、DR 含 `certificate leaf`、`HopUpdatePublicKey` 非空）与 `sign-update.sh` 更新包签名工具。
 - 设置界面重做：780×600 固定窗口与 196 pt 侧边栏（权限与模式 / 更新 / 关于）；权限页含 Hero 状态卡、2×2 状态瓦片、授权模式对比卡（可折叠详细说明）与首次使用步骤条；更新页含版本 Hero、可用更新卡、下载/校验/安装进度、失败横幅（含在 Finder 中显示）、自动检查、成功横幅与签名/隐私说明；关于页重排。
 - 启动展示策略：`LaunchPresentationPolicy` 统一决定首次配置引导（优先）或更新成功横幅；`lastUpdatedToVersion` 仅在本次启动内存中播种并立即清空磁盘值。
 - 开发测试工具：`UpdateHarness` CLI（不进入 App 包）与 `run-update-e2e.sh` 端到端更新安装验证。

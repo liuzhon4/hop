@@ -37,6 +37,42 @@ public enum ShellQuote {
     }
 }
 
+public final class InstallCancellation: @unchecked Sendable {
+    private enum State {
+        case active
+        case cancelled
+        case committed
+    }
+
+    private let lock = NSLock()
+    private var state: State = .active
+
+    public init() {}
+
+    @discardableResult
+    public func cancel() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard state == .active else { return false }
+        state = .cancelled
+        return true
+    }
+
+    public var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return state == .cancelled
+    }
+
+    func commit() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard state == .active else { return false }
+        state = .committed
+        return true
+    }
+}
+
 public struct InstallPlan: Equatable, Sendable {
     public let appURL: URL
     public let stagingDirectory: URL
@@ -201,10 +237,15 @@ public final class UpdateInstaller: Sendable {
         release: ReleaseInfo,
         plan: InstallPlan,
         expectation: AppBundleExpectation,
-        publicKeyBase64: String?
+        publicKeyBase64: String?,
+        cancellation: InstallCancellation? = nil
     ) throws {
         let manager = FileManager.default
         let zipURL = downloaded.zipURL
+
+        if cancellation?.isCancelled == true {
+            throw CancellationError()
+        }
 
         let actualDigest = try PayloadVerifier.sha256Hex(ofFileAt: zipURL)
         guard actualDigest.lowercased() == release.asset.sha256.lowercased() else {
@@ -225,6 +266,9 @@ public final class UpdateInstaller: Sendable {
         let entries = try dependencies.listArchiveEntries(zipURL)
         if let unsafeEntry = entries.first(where: { !ArchivePathValidator.isSafeEntry($0) }) {
             throw UpdateInstallError.unsafeArchiveEntry(unsafeEntry)
+        }
+        if cancellation?.isCancelled == true {
+            throw CancellationError()
         }
 
         try? manager.removeItem(at: plan.stagingDirectory)
@@ -263,6 +307,10 @@ public final class UpdateInstaller: Sendable {
             let script = InstallPlan.script(for: finalPlan)
             try script.write(to: finalPlan.scriptURL, atomically: true, encoding: .utf8)
             try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: finalPlan.scriptURL.path)
+
+            if let cancellation, !cancellation.commit() {
+                throw CancellationError()
+            }
 
             let arguments = [
                 "\(finalPlan.parentPID)",

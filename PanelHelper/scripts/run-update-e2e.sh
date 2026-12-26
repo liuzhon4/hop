@@ -114,4 +114,23 @@ if find "$INSTALLED_DIR" -maxdepth 1 -name '.hop-update-*' -print | grep -q .; t
   fail "missing-signature install left staging behind"
 fi
 
+# Crafted archive with a symlinked .app bundle root must be rejected without touching the installed app.
+SYMLINK_SRC="$E2E/symlink-src"
+mkdir -p "$SYMLINK_SRC/wrap/real"
+ditto "$UPDATED_APP" "$SYMLINK_SRC/wrap/real/轻跳.app"
+ln -s "real/轻跳.app" "$SYMLINK_SRC/wrap/轻跳.app"
+ditto -c -k --keepParent "$SYMLINK_SRC/wrap" "$E2E/symlink.zip"
+./PanelHelper/scripts/sign-update.sh "$E2E/symlink.zip" "$E2E/signing.pem" >/dev/null
+if HOP_OPEN_CMD=/usr/bin/true swift run --package-path PanelHelper UpdateHarness install \
+  "$E2E/symlink.zip" "$E2E/symlink.zip.sig" "$NEW_VERSION" "$PUB" \
+  "com.liuzhon4.hop" "$NEW_VERSION" "$ARCH" "$INSTALLED_APP" >/dev/null 2>&1; then
+  fail "install unexpectedly accepted symlinked .app bundle"
+fi
+restored_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INSTALLED_APP/Contents/Info.plist")"
+[[ "$restored_version" == "$OLD_VERSION" ]] || fail "symlinked-bundle install modified installed app"
+[[ ! -L "$INSTALLED_APP" ]] || fail "installed app became a symlink"
+if find "$INSTALLED_DIR" -maxdepth 1 -name '.hop-update-*' -print | grep -q .; then
+  fail "symlinked-bundle install left staging behind"
+fi
+
 print "UPDATE E2E OK"

@@ -1336,6 +1336,21 @@ enum PanelHelperCoreTests {
         _ = try makeApp(multi)
         try FileManager.default.copyItem(at: multi.appendingPathComponent("轻跳.app"), to: multi.appendingPathComponent("Second.app"))
         try expectThrows("multiple apps") { _ = try AppBundleValidator.locateApp(in: multi) }
+
+        let symlinkRoot = root.appendingPathComponent("symlink-root", isDirectory: true)
+        let symlinkReal = try makeApp(symlinkRoot.appendingPathComponent("real", isDirectory: true))
+        let topLink = symlinkRoot.appendingPathComponent("轻跳.app")
+        try FileManager.default.createSymbolicLink(at: topLink, withDestinationURL: symlinkReal)
+        try expectThrows("symlinked app root rejected") { _ = try AppBundleValidator.locateApp(in: symlinkRoot) }
+        try expectThrows("validate rejects symlinked app root") {
+            try AppBundleValidator.validate(appURL: topLink, expectation: ok, verifyCodeSignature: { _ in }, architectureProvider: { _ in "arm64" })
+        }
+
+        let wrappedLinkRoot = root.appendingPathComponent("wrapped-link", isDirectory: true)
+        let wrappedWrap = wrappedLinkRoot.appendingPathComponent("wrap", isDirectory: true)
+        let wrappedReal = try makeApp(wrappedWrap.appendingPathComponent("real", isDirectory: true))
+        try FileManager.default.createSymbolicLink(at: wrappedWrap.appendingPathComponent("轻跳.app"), withDestinationURL: wrappedReal)
+        try expectThrows("nested symlinked app rejected") { _ = try AppBundleValidator.locateApp(in: wrappedLinkRoot) }
     }
 
     static func testUpdateStatePolicyAndLaunchPresentation() throws {
@@ -1639,7 +1654,9 @@ enum PanelHelperCoreTests {
         )
         let installer = UpdateInstaller(dependencies: deps)
         let exp = AppBundleExpectation(bundleIdentifier: "com.liuzhon4.hop", version: "0.5.0", architecture: "arm64")
-        try installer.install(downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL), release: release, plan: plan, expectation: exp, publicKeyBase64: pub)
+        let committed = InstallCancellation()
+        try installer.install(downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL), release: release, plan: plan, expectation: exp, publicKeyBase64: pub, cancellation: committed)
+        try expect(!committed.cancel(), "cancel rejected after helper launch committed")
         try expectEqual(launched.value.count, 1, "helper launched once")
         try expectEqual(launched.value[0].count, 5, "helper receives 5 args")
         try expect(launched.value[0][2].hasSuffix("Hop.app"), "helper receives located app path")
@@ -1664,6 +1681,90 @@ enum PanelHelperCoreTests {
             )
         }
         try expect(launched.value.isEmpty, "no helper launch on bad signature")
+
+        let wrongVersionPlan = InstallPlan.make(appURL: plan.appURL, parentPID: 99, uuid: UUID())
+        let wrongVersionDeps = UpdateInstallerDependencies(
+            listArchiveEntries: { _ in ["Hop.app/Contents/Info.plist"] },
+            extract: { _, staging in
+                let app = staging.appendingPathComponent("Hop.app", isDirectory: true)
+                let contents = app.appendingPathComponent("Contents", isDirectory: true)
+                try FileManager.default.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+                let plist: [String: Any] = [
+                    "CFBundleIdentifier": "com.liuzhon4.hop",
+                    "CFBundleShortVersionString": "0.4.0",
+                    "CFBundleExecutable": "PanelHelper",
+                    "CFBundlePackageType": "APPL"
+                ]
+                try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                    .write(to: contents.appendingPathComponent("Info.plist"))
+                try Data("bin".utf8).write(to: contents.appendingPathComponent("MacOS/PanelHelper"))
+            },
+            verifyCodeSignature: { _ in },
+            architecture: { _ in "arm64" },
+            launchHelper: { _, _ in launched.value.append(["should-not-launch"]) }
+        )
+        try expectThrows("wrong version after extraction") {
+            try UpdateInstaller(dependencies: wrongVersionDeps).install(
+                downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL),
+                release: release,
+                plan: wrongVersionPlan,
+                expectation: exp,
+                publicKeyBase64: pub
+            )
+        }
+        try expect(!fm.fileExists(atPath: wrongVersionPlan.stagingDirectory.path), "staging removed after verification failure")
+        try expect(launched.value.isEmpty, "no helper launch on verification failure")
+
+        let launchFailPlan = InstallPlan.make(appURL: plan.appURL, parentPID: 99, uuid: UUID())
+        let launchFailDeps = UpdateInstallerDependencies(
+            listArchiveEntries: { _ in ["Hop.app/Contents/Info.plist"] },
+            extract: extractFakeApp,
+            verifyCodeSignature: { _ in },
+            architecture: { _ in "arm64" },
+            launchHelper: { _, _ in throw UpdateInstallError.extractionFailed("boom") }
+        )
+        try expectThrows("helper launch failure") {
+            try UpdateInstaller(dependencies: launchFailDeps).install(
+                downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL),
+                release: release,
+                plan: launchFailPlan,
+                expectation: exp,
+                publicKeyBase64: pub
+            )
+        }
+        try expect(!fm.fileExists(atPath: launchFailPlan.stagingDirectory.path), "staging removed after helper launch failure")
+        try expect(launched.value.isEmpty, "helper failure does not count as launch")
+
+        let cancelPlan = InstallPlan.make(appURL: plan.appURL, parentPID: 99, uuid: UUID())
+        let cancellation = InstallCancellation()
+        let cancelDeps = UpdateInstallerDependencies(
+            listArchiveEntries: { _ in ["Hop.app/Contents/Info.plist"] },
+            extract: { zip, staging in
+                try extractFakeApp(zip, staging)
+                _ = cancellation.cancel()
+            },
+            verifyCodeSignature: { _ in },
+            architecture: { _ in "arm64" },
+            launchHelper: { _, _ in launched.value.append(["should-not-launch"]) }
+        )
+        do {
+            try UpdateInstaller(dependencies: cancelDeps).install(
+                downloaded: DownloadedUpdate(zipURL: zipURL, signatureFileURL: sigURL),
+                release: release,
+                plan: cancelPlan,
+                expectation: exp,
+                publicKeyBase64: pub,
+                cancellation: cancellation
+            )
+            throw TestFailure(description: "cancelled install: expected error")
+        } catch is CancellationError {
+        } catch let failure as TestFailure {
+            throw failure
+        } catch {
+            throw TestFailure(description: "cancelled install: expected CancellationError, got \(error)")
+        }
+        try expect(!fm.fileExists(atPath: cancelPlan.stagingDirectory.path), "staging removed after cancellation")
+        try expect(launched.value.isEmpty, "no helper launch after cancellation")
     }
 
     static func testAppSignatureClassification() throws {

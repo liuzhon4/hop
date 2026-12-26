@@ -187,8 +187,12 @@ Notes:
   changes the code identity: users must manually install v0.5.0 once and
   re-authorize Accessibility. Starting with v0.5.0, releases are signed with
   `Hop Release Signing`, whose designated requirement is the certificate leaf
-  hash; in-app updates between self-signed versions keep Accessibility grants
-  (the Updates page shows a note when the running build is self-signed).
+  hash; in-app updates between self-signed versions keep the same DR (verified
+  stable on this machine) and are expected to preserve Accessibility grants.
+  A live check that an actual TCC Accessibility grant survives a self-signed →
+  self-signed update on macOS 27.3 still needs to be performed after granting
+  permission to the installed build; if it does not survive, update the UI and
+  docs to re-open the authorization guide instead of claiming retention.
 - **App Management check (macOS 27.3)**: manually verified with a self-signed
   test app (`com.liuzhon4.hop.updatetest`) placed in `/Applications`: the helper
   replaced version 1.0.0 with 1.0.1 without a TCC prompt/denial, invoked

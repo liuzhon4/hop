@@ -56,6 +56,18 @@ public enum AccessibilityPermission {
         return AXIsProcessTrusted()
     }
 
+    /// Whether this process is trusted for all applications (Override System Protections) on
+    /// macOS 27.3+; on earlier systems this is the single global Accessibility grant.
+    public static func isTrustedForAllApplications() -> Bool {
+        if #available(macOS 27.3, *) {
+            let options: [String: Any] = [
+                kAXTrustedCheckOptionTargetBundleIdentifier as String: kAXTrustedCheckTargetAllApplications as String
+            ]
+            return AXIsProcessTrustedWithOptions(options as CFDictionary)
+        }
+        return AXIsProcessTrusted()
+    }
+
     /// Requests access. macOS 27.3+ only asks about the listed target apps ("Choose Apps"
     /// in System Settings); earlier systems show the single global Accessibility prompt.
     @discardableResult

@@ -109,6 +109,7 @@ enum PanelHelperCoreTests {
             ("confirm prompt states and dynamic target", testConfirmPrompt),
             ("finder target resolution returns all windows", testFinderTargets),
             ("accessibility permission targets stay per app", testAccessibilityPermissionTargets),
+            ("accessibility status and launch guide policy", testAccessibilityStatusAndLaunchGuidePolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
         var failures = 0
@@ -958,6 +959,51 @@ enum PanelHelperCoreTests {
             ["a", "b"],
             "normalization trims and deduplicates"
         )
+    }
+
+    static func testAccessibilityStatusAndLaunchGuidePolicy() throws {
+        func inputs(
+            perTargetSupported: Bool = true,
+            globalOverride: Bool = false,
+            anyAccess: Bool = true,
+            finderTrusted: Bool = true,
+            lastExternalBundleIdentifier: String? = "com.apple.TextEdit",
+            lastExternalTrusted: Bool = true,
+            canPostEvents: Bool = true
+        ) -> AccessibilityStatusInputs {
+            AccessibilityStatusInputs(
+                perTargetSupported: perTargetSupported,
+                globalOverride: globalOverride,
+                anyAccess: anyAccess,
+                finderTrusted: finderTrusted,
+                lastExternalBundleIdentifier: lastExternalBundleIdentifier,
+                lastExternalTrusted: lastExternalTrusted,
+                canPostEvents: canPostEvents
+            )
+        }
+        try expectEqual(AccessibilityStatus(inputs: inputs(globalOverride: true)).mode, .globalOverride, "global override mode")
+        try expectEqual(AccessibilityStatus(inputs: inputs()).mode, .perApp, "per-app mode")
+        let none = inputs(anyAccess: false, finderTrusted: false, lastExternalBundleIdentifier: nil, lastExternalTrusted: true, canPostEvents: false)
+        try expectEqual(AccessibilityStatus(inputs: none).mode, .notAuthorized, "not authorized mode")
+        try expectEqual(AccessibilityStatus(inputs: inputs(perTargetSupported: false, globalOverride: true, anyAccess: true)).mode, .legacy, "legacy authorized ignores globalOverride")
+        try expectEqual(AccessibilityStatus(inputs: inputs(perTargetSupported: false, globalOverride: true, anyAccess: false)).mode, .notAuthorized, "legacy unauthorized ignores globalOverride")
+        try expect(!AccessibilityStatus(inputs: inputs(globalOverride: true)).showsPostEventWarning, "global override never warns about post events")
+        try expect(AccessibilityStatus(inputs: inputs(canPostEvents: false)).showsPostEventWarning, "per-app without post events warns")
+        try expect(!AccessibilityStatus(inputs: inputs(perTargetSupported: false, canPostEvents: false)).showsPostEventWarning, "legacy never shows per-app post warning")
+        try expect(AccessibilityStatus(inputs: inputs(globalOverride: true)).isAuthorized, "global override is authorized")
+        try expect(!AccessibilityStatus(inputs: none).isAuthorized, "none is not authorized")
+
+        try expect(AccessibilityStatusEvaluator.isTrackableExternalBundle("com.apple.TextEdit", selfBundleIdentifier: "com.liuzhon4.hop"), "track normal app")
+        try expect(AccessibilityStatusEvaluator.isTrackableExternalBundle("com.apple.finder", selfBundleIdentifier: "com.liuzhon4.hop"), "track finder")
+        try expect(!AccessibilityStatusEvaluator.isTrackableExternalBundle("com.liuzhon4.hop", selfBundleIdentifier: "com.liuzhon4.hop"), "skip self")
+        try expect(!AccessibilityStatusEvaluator.isTrackableExternalBundle("com.apple.systempreferences", selfBundleIdentifier: "com.liuzhon4.hop"), "skip system settings")
+        try expect(!AccessibilityStatusEvaluator.isTrackableExternalBundle("", selfBundleIdentifier: "com.liuzhon4.hop"), "skip empty")
+        try expect(!AccessibilityStatusEvaluator.isTrackableExternalBundle(nil, selfBundleIdentifier: "com.liuzhon4.hop"), "skip nil")
+
+        try expect(LaunchGuidePolicy.shouldOpenSettings(firstRun: true, versionChanged: false, authorized: false), "first run unauthorized opens guide")
+        try expect(LaunchGuidePolicy.shouldOpenSettings(firstRun: false, versionChanged: true, authorized: false), "version change unauthorized opens guide")
+        try expect(!LaunchGuidePolicy.shouldOpenSettings(firstRun: false, versionChanged: false, authorized: false), "same version after onboarding does not reopen")
+        try expect(!LaunchGuidePolicy.shouldOpenSettings(firstRun: true, versionChanged: true, authorized: true), "authorized never opens guide")
     }
 
     static func testStateSnapshot() throws {

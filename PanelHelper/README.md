@@ -6,7 +6,7 @@
 
 - `Sources/PanelHelper/` — 菜单栏 App 可执行文件（AppKit，`LSUIElement`，不占 Dock、不抢焦点）
 - `Sources/PanelHelperCore/` — 纯逻辑核心：面板检测（`PanelDetector`）、Finder 目录解析（`FolderSourceResolver`）、浮窗内容（`ConfirmPrompt`）、导航协调（`NavigationCoordinator`）、设置/日志/状态快照
-- `Tests/PanelHelperCoreTests/` — 核心单元测试（28 项）
+- `Tests/PanelHelperCoreTests/` — 核心单元测试（29 项）
 - `Resources/AppIcon.icns`、`design/` — 图标资源与设计稿
 - `scripts/` — 构建脚本、端到端集成脚本与其辅助 Swift 工具
 

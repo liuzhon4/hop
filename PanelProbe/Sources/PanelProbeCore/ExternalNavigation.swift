@@ -378,10 +378,11 @@ public final class SystemExternalNavigationDriver: ExternalNavigationDriving {
     public func hostContext() -> NavigationHostContext {
         if let hostContextProvider { return hostContextProvider() }
         RunLoop.current.run(mode: .default, before: Date())
+        let bundleIdentifier = NSRunningApplication(processIdentifier: processIdentifier)?.bundleIdentifier
         return NavigationHostContext(
-            isTrusted: AXIsProcessTrusted(),
+            isTrusted: bundleIdentifier.map { AccessibilityPermission.isTrusted(for: [$0]) } ?? AXIsProcessTrusted(),
             frontmostProcessIdentifier: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-            bundleIdentifier: NSRunningApplication(processIdentifier: processIdentifier)?.bundleIdentifier,
+            bundleIdentifier: bundleIdentifier,
             isSecureInput: IsSecureEventInputEnabled()
         )
     }

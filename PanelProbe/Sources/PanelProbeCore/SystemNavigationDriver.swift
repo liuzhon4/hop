@@ -63,10 +63,11 @@ public final class SystemNavigationDriver: NavigationDriving {
         // NSWorkspace caches frontmostApplication until the run loop delivers
         // workspace notifications; pump once so a foreground switch is observed.
         RunLoop.current.run(mode: .default, before: Date())
+        let bundleIdentifier = NSRunningApplication(processIdentifier: processIdentifier)?.bundleIdentifier
         return NavigationHostContext(
-            isTrusted: AXIsProcessTrusted(),
+            isTrusted: bundleIdentifier.map { AccessibilityPermission.isTrusted(for: [$0]) } ?? AXIsProcessTrusted(),
             frontmostProcessIdentifier: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-            bundleIdentifier: NSRunningApplication(processIdentifier: processIdentifier)?.bundleIdentifier,
+            bundleIdentifier: bundleIdentifier,
             isSecureInput: IsSecureEventInputEnabled()
         )
     }

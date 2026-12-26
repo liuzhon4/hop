@@ -108,7 +108,7 @@ public enum NavigationClickResult: Equatable {
 
 public final class NavigationCoordinator {
     private let executor: NavigationExecuting
-    private let axTrusted: () -> Bool
+    private let axTrusted: (String?) -> Bool
     private let folderChecker: (URL) -> FolderCheckResult
     private let logger: DiagnosticLogger?
     private let detailedPaths: () -> Bool
@@ -121,7 +121,9 @@ public final class NavigationCoordinator {
 
     public init(
         executor: NavigationExecuting = LiveExternalNavigationExecutor(),
-        axTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
+        axTrusted: @escaping (String?) -> Bool = { bundleIdentifier in
+            AccessibilityPermission.isTrusted(for: bundleIdentifier.map { [$0] } ?? [])
+        },
         folderChecker: @escaping (URL) -> FolderCheckResult = { FolderInspector.inspect($0) },
         logger: DiagnosticLogger? = nil,
         detailedPaths: @escaping () -> Bool = { false },
@@ -153,7 +155,7 @@ public final class NavigationCoordinator {
         guard let observation else {
             return .blockedNoPanel
         }
-        guard axTrusted() else {
+        guard axTrusted(observation.bundleIdentifier) else {
             let result = NavigationClickResult.blockedPermission
             lastOutcomeMessage = result.message
             logger?.log("locate_blocked", detail: "reason=permission")

@@ -5,6 +5,15 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 变更
+
+- macOS 27.3+ 改为按 App 申请辅助功能权限：向 `AXIsProcessTrustedWithOptions` 传入 `kAXTrustedCheckOptionTargetBundleIdentifier`（Finder、当前 App 与正在运行的常用 App），不再发起“控制所有 App”的全局请求，首次授权不会再进入“覆盖系统保护”的 5 项全局风险总览。
+- 权限状态检查与导航授权改为按目标 App 查询；前台 App 变化时刷新状态栏权限状态，`NavigationCoordinator` 按面板 App 的 bundle ID 校验权限。
+- 首次引导与菜单栏授权说明：在 macOS 27.3 的“系统与 App 保护覆盖”中应点“选取 App”并只勾选 Finder 和需要的 App，不要点“覆盖系统保护”。
+- README / README.en / PRIVACY 更新 macOS 27.3+ 的授权步骤与隐私说明。
+
 ## [0.3.0] - 2026-12-25
 
 ### 新增

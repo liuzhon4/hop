@@ -60,7 +60,16 @@ Requirements: macOS 14+, Swift 6 (Xcode 16 or matching Command Line Tools).
 open PanelHelper/build/轻跳.app
 ```
 
-On first launch (before permission is granted) Hop shows an onboarding prompt. Enable `轻跳` in **System Settings → Privacy & Security → Accessibility**. If it does not take effect, quit from the menu bar and reopen. Without permission Hop does not detect panels, show the prompt, or send any key events.
+On first launch (before permission is granted) Hop shows an onboarding prompt and opens **System Settings → Privacy & Security**.
+
+**macOS 27.3 and later**: the system asks how “轻跳” may control other apps in **System & App Protection Override**:
+
+1. Click **Choose Apps** (the blue default button) and select only **Finder** plus the apps where you open file panels (e.g. TextEdit, Chrome, Safari, Claude).
+2. Do **not** click **Override System Protections**. That is the global “control your entire Mac and all apps” grant, and its review screen asks you to acknowledge access to all data, photos, browsing history and input monitoring. Hop needs none of that.
+
+On macOS 27.3 Hop requests Accessibility per app (`AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionTargetBundleIdentifier`): it reads Finder window paths, and only detects panels and sends navigation keys in the apps you allowed. If you later use Hop in an app that is not allowed yet, open the menu bar icon → **Accessibility permission: not granted** and add that app under **Choose Apps** in System Settings.
+
+**Earlier macOS**: enable `轻跳` in **System Settings → Privacy & Security → Accessibility**. If it does not take effect, quit from the menu bar and reopen. Without permission Hop does not detect panels, show the prompt, or send any key events.
 
 ## Usage
 
@@ -84,7 +93,7 @@ The menu bar icon only offers **Accessibility permission** and **Quit 轻跳**.
 
 ## Permissions & Privacy
 
-- Requires **Accessibility** permission only — not Screen Recording, Input Monitoring, Full Disk Access, or Apple Events.
+- Requires **Accessibility** permission only — scoped per app on macOS 27.3+ (Finder plus the apps you select) — not Screen Recording, Input Monitoring, Full Disk Access, or Apple Events.
 - No networking code, no telemetry, no auto-update.
 - Navigation keys (`⌘⇧G` → type path → `Return`) are sent only after you click **是**.
 - Logged paths are redacted by default (only the last path component is kept); detailed paths are off by default.
@@ -118,7 +127,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 ## Development & Testing
 
 ```bash
-# PanelHelper core tests (28 tests)
+# PanelHelper core tests (29 tests)
 swift run --package-path PanelHelper PanelHelperCoreTests
 
 # PanelProbe core tests (159 tests); build axprobe first

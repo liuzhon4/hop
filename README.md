@@ -60,7 +60,16 @@
 open PanelHelper/build/轻跳.app
 ```
 
-首次启动（未授权时）会弹出一次辅助功能权限引导：到 **系统设置 → 隐私与安全性 → 辅助功能** 勾选 `轻跳`。授权后如未生效，从菜单栏退出再打开一次。未授权时不会检测面板、不会显示浮窗、不会发送任何按键。
+首次启动（未授权时）会弹出一次权限引导，并打开 **系统设置 → 隐私与安全性**。
+
+**macOS 27.3 及以上**：系统会在“System & App Protection Override（系统与 App 保护覆盖）”中询问“选取‘轻跳’可控制的 App”。
+
+1. 点 **选取 App（Choose Apps）**（蓝色默认按钮），勾选 **Finder** 和你用来打开文件面板的 App（如 TextEdit、Chrome、Safari、Claude）。
+2. **不要点“覆盖系统保护（Override System Protections）”**：那是“控制整台 Mac 和所有 App”的全局授权，系统会逐项要求确认读取所有数据、照片、网站浏览记录、监控输入等；轻跳用不到这些权限，也不会申请。
+
+轻跳在 macOS 27.3 上只按 App 申请辅助功能权限（`AXIsProcessTrustedWithOptions` + `kAXTrustedCheckOptionTargetBundleIdentifier`）：读取 Finder 窗口路径，并在你授权的 App 中识别打开面板、发送跳转按键。之后如果在别的 App 里用轻跳而该 App 尚未授权，点击菜单栏图标 → **辅助功能权限：未授权（点击授权）**，在系统设置里把它加入“选取 App”列表即可。
+
+**较早的 macOS**：到 **系统设置 → 隐私与安全性 → 辅助功能** 勾选 `轻跳`。授权后如未生效，从菜单栏退出再打开一次。未授权时不会检测面板、不会显示浮窗、不会发送任何按键。
 
 ## 使用
 
@@ -79,7 +88,7 @@ open PanelHelper/build/轻跳.app
 
 ## 权限与隐私
 
-- 仅申请 **辅助功能（Accessibility）** 权限；不申请屏幕录制、输入监控、完全磁盘访问或 Apple Events。
+- 仅申请 **辅助功能（Accessibility）** 权限；macOS 27.3 及以上按 App 授权（Finder + 你选定的 App），不申请屏幕录制、输入监控、完全磁盘访问或 Apple Events。
 - 无网络代码、无遥测、无自动更新。
 - 只有在你点击 **是** 之后才发送导航按键（`⌘⇧G` → 写入路径 → `Return`）。
 - 日志中的路径默认脱敏（只保留最后一级目录名）；详细路径默认不记录。
@@ -90,6 +99,7 @@ open PanelHelper/build/轻跳.app
 - 每个 Finder 窗口只解析**当前激活标签页**的目录；同一窗口内未激活的标签页不会单独列出（Accessibility 不暴露其完整路径，模拟切换标签会改动 Finder 状态，因此不做）。
 - 最近使用、AirDrop、标签、搜索结果等无法解析出单一目录的 Finder 窗口会被跳过；全部无法解析时按“无 Finder 窗口”处理。
 - 仅在 macOS 27.3（Build 26C62）arm64 上实测；最低支持 macOS 14。
+- macOS 27.3 的“覆盖系统保护”确认页会列出读取所有数据、照片、网站浏览记录、监控输入等 5 项全局风险。这是系统对“控制整台 Mac 和所有 App”的统一警告，不是轻跳申请的权限；按上文选择“选取 App”即可，无需覆盖系统保护。
 - 仅支持暴露标准原生 `open-panel` 结构的 App，其他形态的面板会安全失败（不提示）。
 - 切到 Finder 时浮窗暂时隐藏，回到上传面板后显示同步后的最新路径；Finder 跨屏独立 Space、Stage Manager、全屏未单独验证。
 - 从 Finder 切回后若极快（约 100ms 内）点击“是”，Safari 可能尚未准备好接收快捷键而 fail-closed 显示“定位未执行”；已消费的面板不重试，重开面板即可。
@@ -115,7 +125,7 @@ hop/
 ## 开发与测试
 
 ```bash
-# PanelHelper 核心测试（28 项）
+# PanelHelper 核心测试（29 项）
 swift run --package-path PanelHelper PanelHelperCoreTests
 
 # PanelProbe 核心测试（159 项）：先构建测试所需的 axprobe

@@ -48,6 +48,11 @@ navigation engine:
 - **Reading**: bounded Accessibility traversal shared across windows
   (`AXReadClient`, `LiveAX`, `AXReadModels`, `AXReading`), identity comparison
   via `CFEqual`, uniqueness / ambiguity rejection.
+- **Permissions** (`AccessibilityPermission`): on macOS 27.3+ trust checks and
+  prompts pass `kAXTrustedCheckOptionTargetBundleIdentifier` so access is
+  requested and verified per target app (Finder, frontmost app, running regular
+  apps); earlier systems use the global Accessibility check. Hop never asks to
+  control all applications.
 - **Classification** (`PanelClassifier`): requires a unique `AXWindow`/`AXSheet`
   with identifier `open-panel`, native Cancel/Open button pair, `ListView` rows
   whose `AXURL` proves a consistent directory, no selected row, non-truncated
@@ -132,7 +137,7 @@ Two executables live alongside the library:
 ## Testing layers
 
 1. **Core unit tests** (fast, no UI):
-   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 28 tests.
+   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 29 tests.
    - `swift build --package-path PanelProbe --product axprobe` then
      `swift run --package-path PanelProbe PanelProbeCoreTests` — 159 tests
      (the CLI-related tests look for `axprobe` next to the test executable).

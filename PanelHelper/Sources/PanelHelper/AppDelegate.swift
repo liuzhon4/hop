@@ -62,12 +62,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         refreshFinderTargets()
         lastTargetScan = ProcessInfo.processInfo.systemUptime
+        _ = detector.poll()
         logger.log(
             "launch",
-            detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) source=finder fallback=\(folderResolution.fallback) axTrusted=\(AXIsProcessTrusted())"
+            detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) source=finder fallback=\(folderResolution.fallback) axTrusted=\(isAccessibilityTrusted())"
         )
         refreshUI()
-        _ = detector.poll()
 
         let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(pollTimerFired), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
@@ -93,7 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lastTargetScan = now
             refreshFinderTargets()
         }
+        let previousFrontmost = detector.lastFrontmost?.bundleIdentifier
         _ = detector.poll()
+        if detector.lastFrontmost?.bundleIdentifier != previousFrontmost {
+            refreshUI()
+        }
     }
 
     private func refreshFinderTargets() {
@@ -119,13 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func scheduleOnboardingIfNeeded() {
-        guard !AXIsProcessTrusted(), !settings.onboardingShown else { return }
+        guard !isAccessibilityTrusted(), !settings.onboardingShown else { return }
         let timer = Timer(timeInterval: 0.35, target: self, selector: #selector(onboardingTimerFired), userInfo: nil, repeats: false)
         RunLoop.main.add(timer, forMode: .common)
     }
 
     @objc private func onboardingTimerFired() {
-        guard !AXIsProcessTrusted(), !settings.onboardingShown else { return }
+        guard !isAccessibilityTrusted(), !settings.onboardingShown else { return }
         do {
             settings = try settingsStore.setOnboardingShown(true)
             lastSettingsModification = settingsModificationDate()
@@ -141,7 +145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "轻跳 需要辅助功能权限"
-        alert.informativeText = "轻跳 只使用辅助功能识别系统打开面板，并在你点击“是”后跳转到最近访问的目录；不需要屏幕录制、输入监控或完全磁盘访问权限。请到 系统设置 → 隐私与安全性 → 辅助功能 中允许 轻跳。"
+        if #available(macOS 27.3, *) {
+            alert.informativeText = "轻跳 只申请控制 Finder 和你批准的 App，用来读取 Finder 窗口路径，并在打开面板里跳转。\n\n点击“打开系统设置”后，请点“选取 App”（不要点“覆盖系统保护”），勾选 Finder 以及 TextEdit、Chrome、Safari、Claude 等你用来打开文件面板的 App。\n\n不需要屏幕录制、输入监控、完全磁盘访问或 Apple Events。"
+        } else {
+            alert.informativeText = "轻跳 只使用辅助功能识别系统打开面板，并在你点击“是”后跳转到最近访问的目录；不需要屏幕录制、输入监控或完全磁盘访问权限。请到 系统设置 → 隐私与安全性 → 辅助功能 中允许 轻跳。"
+        }
         alert.addButton(withTitle: "打开系统设置")
         alert.addButton(withTitle: "稍后")
         if alert.runModal() == .alertFirstButtonReturn {
@@ -250,17 +258,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func requestAccessibility() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        let trusted = AXIsProcessTrustedWithOptions(options)
+        let targets = accessibilityRequestTargets()
+        let trusted = AccessibilityPermission.requestAccess(for: targets)
         if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
-        logger.log("accessibility_request", detail: "trusted=\(trusted)")
+        logger.log("accessibility_request", detail: "trusted=\(trusted) targets=\(targets.count)")
         refreshUI()
     }
 
-    private func makePromptContent() -> ConfirmPromptContent {
-        let trusted = AXIsProcessTrusted()
+    private func requiredAccessibilityTargets() -> [String] {
+        AccessibilityPermission.requiredTargets(
+            frontmostBundleIdentifier: detector?.lastFrontmost?.bundleIdentifier,
+            excluding: Bundle.main.bundleIdentifier
+        )
+    }
+
+    private func isAccessibilityTrusted() -> Bool {
+        AccessibilityPermission.isTrusted(for: requiredAccessibilityTargets())
+    }
+
+    private func accessibilityRequestTargets() -> [String] {
+        let running = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap(\.bundleIdentifier)
+        return AccessibilityPermission.requestTargets(
+            frontmostBundleIdentifier: detector?.lastFrontmost?.bundleIdentifier,
+            runningRegularBundleIdentifiers: running,
+            excluding: Bundle.main.bundleIdentifier
+        )
+    }
+
+    private func makePromptContent(trusted: Bool) -> ConfirmPromptContent {
         let observation = detector.current
         let targets = makeConfirmTargets()
         let token = observation?.token
@@ -312,8 +341,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshUI() {
-        let trusted = AXIsProcessTrusted()
-        let prompt = makePromptContent()
+        let trusted = isAccessibilityTrusted()
+        let prompt = makePromptContent(trusted: trusted)
         floating.update(prompt)
         statusController.update(axTrusted: trusted)
 

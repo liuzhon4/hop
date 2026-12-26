@@ -108,6 +108,7 @@ enum PanelHelperCoreTests {
             ("state snapshot round trips p3 fields", testStateSnapshotP3),
             ("confirm prompt states and dynamic target", testConfirmPrompt),
             ("finder target resolution returns all windows", testFinderTargets),
+            ("accessibility permission targets stay per app", testAccessibilityPermissionTargets),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
         var failures = 0
@@ -275,6 +276,7 @@ enum PanelHelperCoreTests {
         frontmost.app = FrontmostApplication(processIdentifier: 42, bundleIdentifier: "com.anthropic.claudefordesktop", localizedName: "Claude")
         observer.observation = observation
         try expectEqual(detector.poll(), observation, "arbitrary app observation captured structurally")
+        try expectEqual(detector.lastFrontmost?.bundleIdentifier, "com.anthropic.claudefordesktop", "frontmost app exposed for per-app permission checks")
         try expectEqual(observer.observedCount, 1, "observer called for arbitrary app")
         try expectEqual(changes.count, 1, "one change callback")
         try expectEqual(detector.poll(), observation, "same observation repeated")
@@ -283,6 +285,7 @@ enum PanelHelperCoreTests {
 
         frontmost.app = FrontmostApplication(processIdentifier: 42, bundleIdentifier: "com.liuzhon4.hop", localizedName: "PanelHelper")
         try expect(detector.poll() == nil, "helper itself ignored")
+        try expectEqual(detector.lastFrontmost?.bundleIdentifier, "com.liuzhon4.hop", "frontmost updates even when helper itself is ignored")
         try expectEqual(observer.observedCount, 2, "observer not called for helper")
         try expectEqual(changes.count, 2, "hide notifies for helper self")
 
@@ -302,7 +305,7 @@ enum PanelHelperCoreTests {
 
         let executor = FakeExecutor()
         var trusted = false
-        let denied = NavigationCoordinator(executor: executor, axTrusted: { trusted })
+        let denied = NavigationCoordinator(executor: executor, axTrusted: { _ in trusted })
         let permission = denied.handleLocateClick(observation: observation, folderURL: target)
         try expectEqual(permission, .blockedPermission, "permission gate")
         try expectEqual(executor.calls.count, 0, "no execution without permission")
@@ -312,13 +315,13 @@ enum PanelHelperCoreTests {
         try expectEqual(noFolder, .blockedNoFolder, "folder required")
         try expectEqual(executor.calls.count, 0, "no execution without folder")
 
-        let empty = NavigationCoordinator(executor: executor, axTrusted: { true }, folderChecker: { _ in .empty })
+        let empty = NavigationCoordinator(executor: executor, axTrusted: { _ in true }, folderChecker: { _ in .empty })
         let emptyResult = empty.handleLocateClick(observation: observation, folderURL: target)
         try expectEqual(emptyResult, .blockedEmptyFolder, "empty folder blocked")
         try expectEqual(executor.calls.count, 0, "no execution for empty folder")
 
         let atTargetObservation = sampleObservation(directoryPath: "/tmp/target")
-        let atTarget = NavigationCoordinator(executor: executor, axTrusted: { true }, folderChecker: { _ in .ok })
+        let atTarget = NavigationCoordinator(executor: executor, axTrusted: { _ in true }, folderChecker: { _ in .ok })
         let atTargetResult = atTarget.handleLocateClick(observation: atTargetObservation, folderURL: target)
         try expectEqual(atTargetResult, .blockedAlreadyAtTarget, "alreadyAtTarget blocked")
         try expectEqual(executor.calls.count, 0, "no execution when already at target")
@@ -340,7 +343,7 @@ enum PanelHelperCoreTests {
         executor.outcomes = [outcome(.succeeded, "ok")]
         let coordinator = NavigationCoordinator(
             executor: executor,
-            axTrusted: { true },
+            axTrusted: { _ in true },
             folderChecker: { _ in .ok },
             logger: logger,
             detailedPaths: { false }
@@ -364,7 +367,7 @@ enum PanelHelperCoreTests {
 
         let failureExecutor = FakeExecutor()
         failureExecutor.outcomes = [outcome(.unverified, "uncertain")]
-        let failureCoordinator = NavigationCoordinator(executor: failureExecutor, axTrusted: { true }, folderChecker: { _ in .ok })
+        let failureCoordinator = NavigationCoordinator(executor: failureExecutor, axTrusted: { _ in true }, folderChecker: { _ in .ok })
         let failureResult = failureCoordinator.handleLocateClick(observation: observation, folderURL: target)
         guard case .completed = failureResult else {
             throw TestFailure(description: "expected completed failure outcome")
@@ -536,7 +539,7 @@ enum PanelHelperCoreTests {
         executor.outcomes = [outcome(.succeeded)]
         let coordinator = NavigationCoordinator(
             executor: executor,
-            axTrusted: { true },
+            axTrusted: { _ in true },
             folderChecker: { _ in .ok },
             tokenConsumed: { _ in true }
         )
@@ -915,6 +918,46 @@ enum PanelHelperCoreTests {
         try expectEqual(decoded.yesButtonFrameTopLeft, [260, 60, 56, 22], "yes button frame roundtrip")
         try expectEqual(decoded.noButtonFrameTopLeft, [324, 60, 56, 22], "no button frame roundtrip")
         try expectEqual(decoded.promptTargetPaths, ["/tmp/visited", "/tmp/other"], "prompt targets roundtrip")
+    }
+
+    static func testAccessibilityPermissionTargets() throws {
+        let helper = "com.liuzhon4.hop"
+        try expectEqual(
+            AccessibilityPermission.requiredTargets(frontmostBundleIdentifier: nil, excluding: helper),
+            ["com.apple.finder"],
+            "finder is always required"
+        )
+        try expectEqual(
+            AccessibilityPermission.requiredTargets(frontmostBundleIdentifier: "com.apple.TextEdit", excluding: helper),
+            ["com.apple.finder", "com.apple.TextEdit"],
+            "frontmost app is added to required targets"
+        )
+        try expectEqual(
+            AccessibilityPermission.requiredTargets(frontmostBundleIdentifier: helper, excluding: helper),
+            ["com.apple.finder"],
+            "helper itself is never requested"
+        )
+        try expectEqual(
+            AccessibilityPermission.requestTargets(
+                frontmostBundleIdentifier: "com.apple.TextEdit",
+                runningRegularBundleIdentifiers: [
+                    "com.apple.finder",
+                    " com.apple.TextEdit ",
+                    "",
+                    "com.google.Chrome",
+                    helper,
+                    "com.google.Chrome"
+                ],
+                excluding: helper
+            ),
+            ["com.apple.finder", "com.apple.TextEdit", "com.google.Chrome"],
+            "request targets are ordered, trimmed, deduplicated and exclude the helper"
+        )
+        try expectEqual(
+            AccessibilityPermission.normalizedTargets([" a ", "a", "", "b", "b "]),
+            ["a", "b"],
+            "normalization trims and deduplicates"
+        )
     }
 
     static func testStateSnapshot() throws {

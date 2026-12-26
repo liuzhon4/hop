@@ -5,18 +5,36 @@ writes, and what it never does.
 
 ## Permissions
 
-Hop requests **Accessibility** permission only.
+Hop requests **Accessibility** permission only. On macOS 27.3 and later the
+permission is scoped to individual apps.
 
 | Permission | Requested | Why |
 |---|---|---|
-| Accessibility | Yes | Read the structure of the frontmost app's file panel, read the current directory of each open Finder window (active tab only), and (after you click **是**) write the target path into the Go-to sheet and send `⌘⇧G` / `Return`. |
+| Accessibility | Yes | Finder: read the current directory of each open Finder window (active tab only). Each app you allow: read the structure of its file panel and, after you click **是**, write the target path into the Go-to sheet and send `⌘⇧G` / `Return`. |
 | Screen Recording | No | — |
 | Input Monitoring | No | — |
 | Full Disk Access | No | — |
 | Apple Events / Automation | No | — |
 
-When permission is not granted, Hop does not detect panels, does not show the
-floating prompt, and does not send any key events.
+### macOS 27.3+: per-app authorization
+
+macOS 27.3 turns Accessibility into **System & App Protection Override**. Hop
+passes `kAXTrustedCheckOptionTargetBundleIdentifier` to
+`AXIsProcessTrustedWithOptions`, so it never asks to control all applications:
+
+- The first-run prompt lists only Finder, the frontmost app and other regular
+  running apps. In System Settings click **Choose Apps** and select just Finder
+  and the apps whose panels you want Hop to handle.
+- Do **not** click **Override System Protections**. That grants control of the
+  entire Mac and all apps; its review page lists all data, photos, browsing
+  history and input monitoring because that global grant covers everything.
+  Hop does not use any of those scopes and never needs the override.
+- All trust checks (status item, onboarding, navigation gate) query the
+  specific target bundle IDs, not the global "trusted for all apps" flag.
+
+When permission is not granted for a target app, Hop does not detect that
+app's panels, does not show the floating prompt, and does not send any key
+events.
 
 ## Network
 
@@ -78,4 +96,4 @@ frontmost application.
    - `~/Library/Application Support/com.liuzhon4.hop/`
    - `~/Library/Logs/PanelHelper/`
    - `~/.hop/`
-   - the Accessibility permission entry in System Settings.
+   - the Hop entry in System Settings → Privacy & Security → System & App Protection Override (macOS 27.3+) or Accessibility (earlier macOS).

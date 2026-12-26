@@ -98,6 +98,7 @@ public final class PanelDetector {
     private let helperBundleIdentifier: String?
 
     public private(set) var current: PanelObservation?
+    public private(set) var lastFrontmost: FrontmostApplication?
     public var onChange: ((PanelObservation?) -> Void)?
     public var bundleFilter: ((String) -> Bool)?
 
@@ -113,8 +114,10 @@ public final class PanelDetector {
 
     @discardableResult
     public func poll() -> PanelObservation? {
+        let front = frontmostProvider.frontmost()
+        lastFrontmost = front
         var next: PanelObservation?
-        if let front = frontmostProvider.frontmost(),
+        if let front,
            let bundle = front.bundleIdentifier,
            !bundle.isEmpty,
            bundle != helperBundleIdentifier,

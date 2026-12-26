@@ -276,8 +276,13 @@ enum PanelHelperCoreTests {
         )
         let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1000)
         try expectEqual(topLeft.origin.y, 508, "placed below panel with 8pt gap")
-        try expectEqual(topLeft.origin.x, 310, "centered horizontally")
+        try expectEqual(topLeft.origin.x, 304, "centered horizontally")
         try expectEqual(topLeft.size, FloatingLayout.defaultSize, "default size")
+        try expectEqual(FloatingLayout.multiSize(targetCount: 1), FloatingLayout.defaultSize, "single target uses default size")
+        try expectEqual(FloatingLayout.multiSize(targetCount: 2), CGSize(width: 392, height: 208), "two rows height")
+        try expectEqual(FloatingLayout.multiSize(targetCount: 3), CGSize(width: 392, height: 250), "three rows height")
+        try expectEqual(FloatingLayout.multiSize(targetCount: 5), CGSize(width: 392, height: 334), "five rows height")
+        try expectEqual(FloatingLayout.multiSize(targetCount: 6), CGSize(width: 392, height: 334), "caps visible rows at five")
     }
 
     static func testLayoutAbove() throws {
@@ -288,7 +293,7 @@ enum PanelHelperCoreTests {
             visibleFrames: [CGRect(x: 0, y: 0, width: 1000, height: 950)]
         )
         let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1000)
-        try expectEqual(topLeft.origin.y, 608, "flipped above panel when no room below")
+        try expectEqual(topLeft.origin.y, 588, "flipped above panel when no room below")
     }
 
     static func testLayoutClamp() throws {
@@ -299,7 +304,7 @@ enum PanelHelperCoreTests {
             visibleFrames: [CGRect(x: 0, y: 0, width: 1000, height: 950)]
         )
         let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1000)
-        try expectEqual(topLeft.origin.x, 612, "clamped to visible right margin")
+        try expectEqual(topLeft.origin.x, 600, "clamped to visible right margin")
     }
 
     static func testFloatingContent() throws {
@@ -579,9 +584,9 @@ enum PanelHelperCoreTests {
             visibleFrames: [primaryVisible, secondaryVisible]
         )
         let topLeft = FloatingLayout.topLeftFrame(forAppKit: result, primaryHeight: 1440)
-        try expectEqual(topLeft.origin.x, -2494, "centered on secondary display")
+        try expectEqual(topLeft.origin.x, -2500, "centered on secondary display")
         try expectEqual(topLeft.origin.y, 1064, "placed below panel on secondary display")
-        try expectEqual(result.origin.y, 292, "converted to AppKit bottom-left coordinates")
+        try expectEqual(result.origin.y, 272, "converted to AppKit bottom-left coordinates")
 
         let fullscreenVisible = secondaryFrame
         let fullResult = FloatingLayout.place(

@@ -4,7 +4,15 @@ import Foundation
 public enum FloatingLayout {
     public static let verticalGap: CGFloat = 8
     public static let horizontalMargin: CGFloat = 8
-    public static let defaultSize = CGSize(width: 380, height: 84)
+    public static let defaultSize = CGSize(width: 392, height: 104)
+
+    public static func multiSize(targetCount: Int, maxVisibleRows: Int = 5) -> CGSize {
+        guard targetCount > 1 else { return defaultSize }
+        let rows = min(targetCount, max(1, maxVisibleRows))
+        let listHeight = 8 + CGFloat(rows) * 40 + CGFloat(max(0, rows - 1)) * 2
+        let height = 14 + 32 + 10 + listHeight + 12 + 10 + 28 + 12
+        return CGSize(width: defaultSize.width, height: height)
+    }
 
     public static func appKitFrame(forTopLeft rect: CGRect, primaryHeight: CGFloat) -> CGRect {
         CGRect(

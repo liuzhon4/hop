@@ -7,7 +7,8 @@ let package = Package(
     products: [
         .library(name: "PanelHelperCore", targets: ["PanelHelperCore"]),
         .executable(name: "PanelHelper", targets: ["PanelHelper"]),
-        .executable(name: "PanelHelperCoreTests", targets: ["PanelHelperCoreTests"])
+        .executable(name: "PanelHelperCoreTests", targets: ["PanelHelperCoreTests"]),
+        .executable(name: "UpdateHarness", targets: ["UpdateHarness"])
     ],
     dependencies: [
         .package(path: "../PanelProbe")
@@ -31,6 +32,11 @@ let package = Package(
             name: "PanelHelperCoreTests",
             dependencies: ["PanelHelperCore"],
             path: "Tests/PanelHelperCoreTests"
+        ),
+        .executableTarget(
+            name: "UpdateHarness",
+            dependencies: ["PanelHelperCore"],
+            path: "Sources/UpdateHarness"
         )
     ]
 )

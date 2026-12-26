@@ -378,7 +378,7 @@ private final class CountBadgeView: NSView {
         setAccessibilityRole(.staticText)
 
         label.font = .systemFont(ofSize: 11, weight: .semibold)
-        label.textColor = .controlAccentColor
+        label.textColor = .white
         label.alignment = .center
         label.setAccessibilityElement(false)
         addSubview(label)
@@ -407,7 +407,7 @@ private final class CountBadgeView: NSView {
 
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
+            layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         }
     }
 }
@@ -1019,7 +1019,8 @@ final class FloatingPanelController {
 
         primaryButton.isEnabled = content.canConfirm
         secondaryButton.isEnabled = content.canDismiss
-        secondaryButton.setButtonTitle(content.canConfirm ? "不跳转" : "关闭")
+        let secondaryTitle = (content.canConfirm || content.isNavigating) ? "不跳转" : "关闭"
+        secondaryButton.setButtonTitle(secondaryTitle)
 
         let statusText: String
         if content.statusKind == .none {

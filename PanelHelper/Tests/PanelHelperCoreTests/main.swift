@@ -126,6 +126,7 @@ enum PanelHelperCoreTests {
             ("github release asset decoding", testGitHubReleaseAssetDecoding),
             ("payload verifier sha256 and ed25519", testPayloadVerifier),
             ("archive path and app bundle validation", testArchivePathAndBundleValidation),
+            ("update state policy and launch presentation", testUpdateStatePolicyAndLaunchPresentation),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1253,6 +1254,85 @@ enum PanelHelperCoreTests {
         _ = try makeApp(multi)
         try FileManager.default.copyItem(at: multi.appendingPathComponent("轻跳.app"), to: multi.appendingPathComponent("Second.app"))
         try expectThrows("multiple apps") { _ = try AppBundleValidator.locateApp(in: multi) }
+    }
+
+    static func testUpdateStatePolicyAndLaunchPresentation() throws {
+        let release = ReleaseInfo(
+            version: SemanticVersion("0.5.0")!,
+            tagName: "v0.5.0",
+            title: "v0.5.0",
+            notes: "",
+            releasePageURL: URL(string: "https://github.com/liuzhon4/hop/releases/tag/v0.5.0")!,
+            publishedAt: nil,
+            asset: ReleaseAsset(
+                name: "Hop-0.5.0.zip",
+                size: 1,
+                downloadURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip")!,
+                sha256: String(repeating: "a", count: 64),
+                signatureURL: nil
+            )
+        )
+        func state(_ phase: UpdateState.Phase) -> UpdateState {
+            var s = UpdateState()
+            s.phase = phase
+            return s
+        }
+        try expect(state(.idle).canStartCheck && state(.upToDate(version: "0.4.0")).canStartCheck, "idle/upToDate can check")
+        try expect(state(.available(release, skipped: true)).canStartCheck, "skipped available can re-check")
+        let manualFailure = UpdateState.Phase.failed(nil, message: "x", downloadedFile: nil)
+        try expect(state(manualFailure).canStartCheck && !state(manualFailure).hasPendingUpdate, "manual failure can re-check without pending update")
+        try expect(!state(.checking).canStartCheck && !state(.checking).hasPendingUpdate, "checking blocks start but is not a pending update")
+        let blocked: [UpdateState.Phase] = [
+            .available(release, skipped: false),
+            .downloading(release, progress: 0.2),
+            .verifying(release),
+            .installing(release),
+            .failed(release, message: "x", downloadedFile: nil)
+        ]
+        for phase in blocked {
+            try expect(!state(phase).canStartCheck, "blocked phase cannot start check: \(phase)")
+            try expect(state(phase).hasPendingUpdate, "pending phase: \(phase)")
+        }
+        try expectEqual(state(.available(release, skipped: false)).menuTitle, "有新版本 v0.5.0…", "available title")
+        try expectEqual(state(.downloading(release, progress: 0.426)).menuTitle, "正在下载更新… 42%", "download title")
+        try expectEqual(state(.verifying(release)).menuTitle, "正在安装更新…", "verifying title")
+        try expectEqual(state(.installing(release)).menuTitle, "正在安装更新…", "installing title")
+        try expectEqual(state(.failed(release, message: "x", downloadedFile: nil)).menuTitle, "更新失败（点击查看）", "failed update title")
+        try expectEqual(state(manualFailure).menuTitle, "检查更新…", "manual failure title")
+        try expectEqual(state(.available(release, skipped: true)).menuTitle, "检查更新…", "skipped title")
+        var cancelState = state(.downloading(release, progress: 0.3))
+        cancelState.skippedVersion = "0.5.0"
+        cancelState.restoreAvailableAfterCancel(release)
+        try expectEqual(cancelState.phase, .available(release, skipped: true), "cancel restores skipped")
+        cancelState.skippedVersion = nil
+        cancelState.restoreAvailableAfterCancel(release)
+        try expectEqual(cancelState.phase, .available(release, skipped: false), "cancel restores unskipped")
+
+        try expectEqual(
+            LaunchPresentationPolicy.decide(firstRun: false, versionChanged: true, authorized: false, updatedVersionMatches: true, currentVersion: "0.5.0"),
+            .permissionsGuide,
+            "guide wins over banner"
+        )
+        try expectEqual(
+            LaunchPresentationPolicy.decide(firstRun: false, versionChanged: false, authorized: true, updatedVersionMatches: true, currentVersion: "0.5.0"),
+            .updateSuccess(version: "0.5.0"),
+            "success banner authorized"
+        )
+        try expectEqual(
+            LaunchPresentationPolicy.decide(firstRun: false, versionChanged: false, authorized: false, updatedVersionMatches: true, currentVersion: "0.5.0"),
+            .updateSuccess(version: "0.5.0"),
+            "success banner same version"
+        )
+        try expectEqual(
+            LaunchPresentationPolicy.decide(firstRun: false, versionChanged: false, authorized: true, updatedVersionMatches: false, currentVersion: "0.5.0"),
+            .none,
+            "no banner"
+        )
+        try expectEqual(
+            LaunchPresentationPolicy.decide(firstRun: true, versionChanged: false, authorized: true, updatedVersionMatches: false, currentVersion: "0.5.0"),
+            .none,
+            "authorized first run opens nothing"
+        )
     }
 
     static func testStateSnapshot() throws {

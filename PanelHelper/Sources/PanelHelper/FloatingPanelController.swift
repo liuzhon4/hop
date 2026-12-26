@@ -765,6 +765,12 @@ private final class TargetRowView: NSView {
         onSelect?()
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard let onSelect else { return false }
+        onSelect()
+        return true
+    }
+
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .pointingHand)
     }
@@ -826,15 +832,14 @@ private final class TargetRowView: NSView {
         var parts = [target.folderName, target.path]
         if isSelected {
             parts.append("已选中")
-        } else {
-            switch target.state {
-            case .ready:
-                break
-            case .empty:
-                parts.append("空目录")
-            case .alreadyAtTarget:
-                parts.append("当前目录")
-            }
+        }
+        switch target.state {
+        case .ready:
+            break
+        case .empty:
+            parts.append("空目录")
+        case .alreadyAtTarget:
+            parts.append("当前目录")
         }
         setAccessibilityLabel(parts.joined(separator: "，"))
         setAccessibilitySelected(isSelected)

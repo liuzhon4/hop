@@ -427,8 +427,10 @@ def prompt_ready(state, pid, path, token_gen=None):
         return False
     if token_gen is not None and (panel.get("token") or {}).get("generation") != token_gen:
         return False
+    targets = state.get("promptTargetPaths") or []
+    expected_title = "跳转到哪个文件夹？" if len(targets) > 1 else f"跳转到「{Path(path).name}」？"
     return (
-        state.get("promptQuestion") == f"跳转到「{Path(path).name}」？"
+        state.get("promptQuestion") == expected_title
         and state.get("promptCanConfirm") is True
         and state.get("promptCanDismiss") is True
         and state.get("folderFallback") is False

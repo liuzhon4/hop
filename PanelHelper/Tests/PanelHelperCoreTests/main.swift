@@ -127,6 +127,8 @@ enum PanelHelperCoreTests {
             ("payload verifier sha256 and ed25519", testPayloadVerifier),
             ("archive path and app bundle validation", testArchivePathAndBundleValidation),
             ("update state policy and launch presentation", testUpdateStatePolicyAndLaunchPresentation),
+            ("install obstacle shell quote and script", testInstallObstacleShellQuoteAndScript),
+            ("install script execution swap rollback timeout", testInstallScriptExecution),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1333,6 +1335,99 @@ enum PanelHelperCoreTests {
             .none,
             "authorized first run opens nothing"
         )
+    }
+
+    static func testInstallObstacleShellQuoteAndScript() throws {
+        let app = URL(fileURLWithPath: "/Applications/轻跳.app")
+        try expectEqual(InstallObstacleDetector.detect(appURL: app, isWritable: { _ in true }, isReadOnlyVolume: { _ in false }), nil, "writable app has no obstacle")
+        try expectEqual(InstallObstacleDetector.detect(appURL: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/ABC/d/轻跳.app"), isWritable: { _ in true }, isReadOnlyVolume: { _ in false }), .translocated, "translocated detected")
+        try expectEqual(InstallObstacleDetector.detect(appURL: app, isWritable: { _ in false }, isReadOnlyVolume: { _ in false }), .notWritable("/Applications"), "non-writable parent")
+        try expectEqual(InstallObstacleDetector.detect(appURL: app, isWritable: { _ in true }, isReadOnlyVolume: { _ in true }), .notWritable("/Applications"), "read-only volume")
+        try expect(InstallObstacle.translocated.message.contains("App Translocation"), "translocated message")
+        try expect(InstallObstacle.notWritable("/Applications").message.contains("/Applications"), "notWritable message")
+
+        try expectEqual(ShellQuote.quote("/Applications/轻跳.app"), "'/Applications/轻跳.app'", "plain quote")
+        try expectEqual(ShellQuote.quote("a b'c"), "'a b'\\''c'", "single quote escaped")
+
+        let plan = InstallPlan.make(
+            appURL: URL(fileURLWithPath: "/Applications/轻跳.app"),
+            parentPID: 4321,
+            uuid: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+        )
+        try expectEqual(plan.stagingDirectory.lastPathComponent, ".hop-update-11111111-1111-1111-1111-111111111111", "staging dir name")
+        try expectEqual(plan.backupURL.lastPathComponent, ".hop-update-backup-11111111-1111-1111-1111-111111111111.app", "backup name")
+        let script = InstallPlan.script(for: plan)
+        try expect(script.contains("HOP_OPEN_CMD"), "open override hook")
+        try expect(script.contains("HOP_WAIT_TICKS"), "wait tick override hook")
+        try expect(script.contains("mv \"$backup\" \"$app\""), "rollback move present")
+    }
+
+    static func testInstallScriptExecution() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hop-install-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        func runScript(_ scriptURL: URL, args: [String], env: [String: String] = [:]) throws -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = [scriptURL.path] + args
+            var e = ProcessInfo.processInfo.environment
+            e["HOP_OPEN_CMD"] = "/usr/bin/true"
+            for (k, v) in env { e[k] = v }
+            p.environment = e
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            p.waitUntilExit()
+            return p.terminationStatus
+        }
+        func makeCase(_ name: String) throws -> (plan: InstallPlan, script: URL) {
+            let dir = root.appendingPathComponent(name, isDirectory: true)
+            let app = dir.appendingPathComponent("轻跳.app", isDirectory: true)
+            let plan = InstallPlan.make(appURL: app, parentPID: 1, uuid: UUID())
+            try fm.createDirectory(at: app, withIntermediateDirectories: true)
+            try Data("old".utf8).write(to: app.appendingPathComponent("version.txt"))
+            try fm.createDirectory(at: plan.stagingDirectory, withIntermediateDirectories: true)
+            try fm.createDirectory(at: plan.stagedAppURL, withIntermediateDirectories: true)
+            try Data("new".utf8).write(to: plan.stagedAppURL.appendingPathComponent("version.txt"))
+            let scriptURL = plan.scriptURL
+            try InstallPlan.script(for: plan).write(to: scriptURL, atomically: true, encoding: .utf8)
+            return (plan, scriptURL)
+        }
+        func exitedPID() throws -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+            try p.run()
+            p.waitUntilExit()
+            return p.processIdentifier
+        }
+        func args(_ plan: InstallPlan, pid: Int32) -> [String] {
+            ["\(pid)", plan.appURL.path, plan.stagedAppURL.path, plan.backupURL.path, plan.stagingDirectory.path]
+        }
+        let success = try makeCase("success")
+        let rc1 = try runScript(success.script, args: args(success.plan, pid: try exitedPID()))
+        try expectEqual(rc1, 0, "swap success exit code")
+        try expectEqual(try String(contentsOf: success.plan.appURL.appendingPathComponent("version.txt"), encoding: .utf8), "new", "new app installed")
+        try expect(!fm.fileExists(atPath: success.plan.backupURL.path), "backup removed after success")
+        try expect(!fm.fileExists(atPath: success.plan.stagingDirectory.path), "staging removed after success")
+
+        let rollback = try makeCase("rollback")
+        try fm.removeItem(at: rollback.plan.stagedAppURL)
+        let rc2 = try runScript(rollback.script, args: args(rollback.plan, pid: try exitedPID()))
+        try expect(rc2 != 0, "rollback exits non-zero")
+        try expectEqual(try String(contentsOf: rollback.plan.appURL.appendingPathComponent("version.txt"), encoding: .utf8), "old", "old app restored")
+        try expect(!fm.fileExists(atPath: rollback.plan.backupURL.path), "backup moved back")
+
+        let timeout = try makeCase("timeout")
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["5"]
+        try sleeper.run()
+        defer { if sleeper.isRunning { sleeper.terminate() } }
+        let rc3 = try runScript(timeout.script, args: args(timeout.plan, pid: sleeper.processIdentifier), env: ["HOP_WAIT_TICKS": "3"])
+        try expect(rc3 != 0, "timeout exits non-zero")
+        try expectEqual(try String(contentsOf: timeout.plan.appURL.appendingPathComponent("version.txt"), encoding: .utf8), "old", "timeout leaves old app untouched")
     }
 
     static func testStateSnapshot() throws {

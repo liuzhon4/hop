@@ -959,6 +959,16 @@ enum PanelHelperCoreTests {
         )
         try expect(failed.visible && !failed.canConfirm && failed.canDismiss, "failure prompt non-actionable")
         try expectEqual(failed.statusText, "定位未执行", "failure status shown")
+
+        try expectEqual(ready.displayTitle, "跳转到「target」？", "single title uses folder name")
+        try expectEqual(multi.displayTitle, "跳转到哪个文件夹？", "multi title")
+        try expectEqual(missing.displayTitle, "跳转到这个文件夹？", "fallback title without folder")
+        try expectEqual(ready.statusKind, .none, "ready status kind")
+        try expectEqual(multi.statusKind, .none, "multi status kind")
+        try expectEqual(navigating.statusKind, .progress, "navigating status kind")
+        try expectEqual(emptyFirst.statusKind, .warning, "empty status kind")
+        try expectEqual(atTarget.statusKind, .warning, "at target status kind")
+        try expectEqual(failed.statusKind, .error, "failure status kind")
     }
 
     static func testFinderTargets() throws {

@@ -19,6 +19,13 @@ public struct ConfirmTarget: Equatable {
     }
 }
 
+public enum PromptStatusKind: Equatable, Sendable {
+    case none
+    case warning
+    case error
+    case progress
+}
+
 public struct ConfirmPromptContent: Equatable {
     public let visible: Bool
     public let question: String
@@ -26,6 +33,7 @@ public struct ConfirmPromptContent: Equatable {
     public let targetFolderName: String
     public let targets: [ConfirmTarget]
     public let statusText: String
+    public let statusKind: PromptStatusKind
     public let canConfirm: Bool
     public let canDismiss: Bool
     public let isNavigating: Bool
@@ -38,6 +46,7 @@ public struct ConfirmPromptContent: Equatable {
         targetFolderName: String,
         targets: [ConfirmTarget],
         statusText: String,
+        statusKind: PromptStatusKind = .none,
         canConfirm: Bool,
         canDismiss: Bool,
         isNavigating: Bool,
@@ -49,10 +58,21 @@ public struct ConfirmPromptContent: Equatable {
         self.targetFolderName = targetFolderName
         self.targets = targets
         self.statusText = statusText
+        self.statusKind = statusKind
         self.canConfirm = canConfirm
         self.canDismiss = canDismiss
         self.isNavigating = isNavigating
         self.panelFrameTopLeft = panelFrameTopLeft
+    }
+
+    public var displayTitle: String {
+        if targets.count > 1 {
+            return "跳转到哪个文件夹？"
+        }
+        if !targetFolderName.isEmpty {
+            return "跳转到「\(targetFolderName)」？"
+        }
+        return "跳转到这个文件夹？"
     }
 }
 
@@ -85,13 +105,20 @@ public enum ConfirmPromptBuilder {
                 targetFolderName: selectedFolderName,
                 targets: targets,
                 statusText: "",
+                statusKind: .none,
                 canConfirm: false,
                 canDismiss: false,
                 isNavigating: isNavigating,
                 panelFrameTopLeft: nil
             )
         }
-        func visible(status: String, canConfirm: Bool, canDismiss: Bool, navigating: Bool = false) -> ConfirmPromptContent {
+        func visible(
+            status: String,
+            statusKind: PromptStatusKind = .none,
+            canConfirm: Bool,
+            canDismiss: Bool,
+            navigating: Bool = false
+        ) -> ConfirmPromptContent {
             ConfirmPromptContent(
                 visible: true,
                 question: question,
@@ -99,6 +126,7 @@ public enum ConfirmPromptBuilder {
                 targetFolderName: selectedFolderName,
                 targets: targets,
                 statusText: status,
+                statusKind: statusKind,
                 canConfirm: canConfirm,
                 canDismiss: canDismiss,
                 isNavigating: navigating,
@@ -110,10 +138,10 @@ public enum ConfirmPromptBuilder {
             return hidden()
         }
         if isNavigating {
-            return visible(status: "跳转中…", canConfirm: false, canDismiss: false, navigating: true)
+            return visible(status: "跳转中…", statusKind: .progress, canConfirm: false, canDismiss: false, navigating: true)
         }
         if let lastFailureMessage, !lastFailureMessage.isEmpty {
-            return visible(status: lastFailureMessage, canConfirm: false, canDismiss: true)
+            return visible(status: lastFailureMessage, statusKind: .error, canConfirm: false, canDismiss: true)
         }
         if consumedToken || resolvedToken {
             return hidden()
@@ -124,9 +152,9 @@ public enum ConfirmPromptBuilder {
         }
         switch selected.state {
         case .empty:
-            return visible(status: "目录为空，暂不支持跳转", canConfirm: false, canDismiss: true)
+            return visible(status: "目录为空，暂不支持跳转", statusKind: .warning, canConfirm: false, canDismiss: true)
         case .alreadyAtTarget:
-            return visible(status: "当前已在目标目录", canConfirm: false, canDismiss: true)
+            return visible(status: "当前已在目标目录", statusKind: .warning, canConfirm: false, canDismiss: true)
         case .ready:
             return visible(status: "", canConfirm: true, canDismiss: true)
         }

@@ -110,6 +110,7 @@ enum PanelHelperCoreTests {
             ("finder target resolution returns all windows", testFinderTargets),
             ("accessibility permission targets stay per app", testAccessibilityPermissionTargets),
             ("accessibility status and launch guide policy", testAccessibilityStatusAndLaunchGuidePolicy),
+            ("settings update fields default and migrate", testHelperSettingsUpdateFields),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
         var failures = 0
@@ -1004,6 +1005,35 @@ enum PanelHelperCoreTests {
         try expect(LaunchGuidePolicy.shouldOpenSettings(firstRun: false, versionChanged: true, authorized: false), "version change unauthorized opens guide")
         try expect(!LaunchGuidePolicy.shouldOpenSettings(firstRun: false, versionChanged: false, authorized: false), "same version after onboarding does not reopen")
         try expect(!LaunchGuidePolicy.shouldOpenSettings(firstRun: true, versionChanged: true, authorized: true), "authorized never opens guide")
+    }
+
+    static func testHelperSettingsUpdateFields() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-settings-update-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SettingsStore(directory: root)
+        let defaults = store.load()
+        try expect(defaults.autoCheckUpdates, "auto check defaults on")
+        try expect(defaults.lastUpdateCheckAt == nil, "no last check by default")
+        try expect(defaults.skippedUpdateVersion == nil && defaults.notifiedUpdateVersion == nil && defaults.lastLaunchedVersion == nil, "optional update fields default nil")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let legacy = "{\"onboardingShown\":true,\"logDetailedPaths\":false,\"autoLocateBundleIDs\":[],\"disabledBundleIDs\":[],\"folderSourceKind\":\"manual\"}"
+        try Data(legacy.utf8).write(to: store.settingsURL)
+        let decoded = store.load()
+        try expect(decoded.onboardingShown, "legacy onboarding kept")
+        try expect(decoded.autoCheckUpdates, "legacy JSON gets auto check default")
+        try expect(decoded.lastLaunchedVersion == nil, "legacy JSON has no last version")
+        try store.setAutoCheckUpdates(false)
+        try store.setLastUpdateCheckAt(1_800_000_000)
+        try store.setSkippedUpdateVersion("0.4.0")
+        try store.setNotifiedUpdateVersion("0.4.0")
+        try store.setLastLaunchedVersion("0.3.0")
+        let reloaded = store.load()
+        try expect(!reloaded.autoCheckUpdates, "auto check persisted")
+        try expectEqual(reloaded.lastUpdateCheckAt, 1_800_000_000, "last check persisted")
+        try expectEqual(reloaded.skippedUpdateVersion, "0.4.0", "skipped version persisted")
+        try expectEqual(reloaded.notifiedUpdateVersion, "0.4.0", "notified version persisted")
+        try expectEqual(reloaded.lastLaunchedVersion, "0.3.0", "last launched version persisted")
+        try expectEqual(try JSONDecoder().decode(HelperSettings.self, from: JSONEncoder().encode(reloaded)), reloaded, "settings codable roundtrip")
     }
 
     static func testStateSnapshot() throws {

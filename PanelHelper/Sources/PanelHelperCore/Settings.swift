@@ -21,6 +21,11 @@ public struct HelperSettings: Codable, Equatable {
     public var disabledBundleIDs: [String]
     public var folderSourceKind: FolderSourceKind
     public var onboardingShown: Bool
+    public var autoCheckUpdates: Bool
+    public var lastUpdateCheckAt: Double?
+    public var skippedUpdateVersion: String?
+    public var notifiedUpdateVersion: String?
+    public var lastLaunchedVersion: String?
 
     public init(
         currentFolderPath: String? = nil,
@@ -28,7 +33,12 @@ public struct HelperSettings: Codable, Equatable {
         autoLocateBundleIDs: [String] = [],
         disabledBundleIDs: [String] = [],
         folderSourceKind: FolderSourceKind = .manual,
-        onboardingShown: Bool = false
+        onboardingShown: Bool = false,
+        autoCheckUpdates: Bool = true,
+        lastUpdateCheckAt: Double? = nil,
+        skippedUpdateVersion: String? = nil,
+        notifiedUpdateVersion: String? = nil,
+        lastLaunchedVersion: String? = nil
     ) {
         self.currentFolderPath = currentFolderPath
         self.logDetailedPaths = logDetailedPaths
@@ -36,6 +46,11 @@ public struct HelperSettings: Codable, Equatable {
         self.disabledBundleIDs = disabledBundleIDs
         self.folderSourceKind = folderSourceKind
         self.onboardingShown = onboardingShown
+        self.autoCheckUpdates = autoCheckUpdates
+        self.lastUpdateCheckAt = lastUpdateCheckAt
+        self.skippedUpdateVersion = skippedUpdateVersion
+        self.notifiedUpdateVersion = notifiedUpdateVersion
+        self.lastLaunchedVersion = lastLaunchedVersion
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -45,6 +60,11 @@ public struct HelperSettings: Codable, Equatable {
         case disabledBundleIDs
         case folderSourceKind
         case onboardingShown
+        case autoCheckUpdates
+        case lastUpdateCheckAt
+        case skippedUpdateVersion
+        case notifiedUpdateVersion
+        case lastLaunchedVersion
     }
 
     public init(from decoder: Decoder) throws {
@@ -56,6 +76,11 @@ public struct HelperSettings: Codable, Equatable {
         let rawKind = try container.decodeIfPresent(String.self, forKey: .folderSourceKind) ?? FolderSourceKind.manual.rawValue
         folderSourceKind = FolderSourceKind(rawValue: rawKind) ?? .manual
         onboardingShown = try container.decodeIfPresent(Bool.self, forKey: .onboardingShown) ?? false
+        autoCheckUpdates = try container.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
+        lastUpdateCheckAt = try container.decodeIfPresent(Double.self, forKey: .lastUpdateCheckAt)
+        skippedUpdateVersion = try container.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
+        notifiedUpdateVersion = try container.decodeIfPresent(String.self, forKey: .notifiedUpdateVersion)
+        lastLaunchedVersion = try container.decodeIfPresent(String.self, forKey: .lastLaunchedVersion)
     }
 }
 
@@ -135,6 +160,41 @@ public final class SettingsStore {
     public func setOnboardingShown(_ shown: Bool) throws -> HelperSettings {
         var settings = load()
         settings.onboardingShown = shown
+        return try save(settings)
+    }
+
+    @discardableResult
+    public func setAutoCheckUpdates(_ enabled: Bool) throws -> HelperSettings {
+        var settings = load()
+        settings.autoCheckUpdates = enabled
+        return try save(settings)
+    }
+
+    @discardableResult
+    public func setLastUpdateCheckAt(_ timestamp: Double?) throws -> HelperSettings {
+        var settings = load()
+        settings.lastUpdateCheckAt = timestamp
+        return try save(settings)
+    }
+
+    @discardableResult
+    public func setSkippedUpdateVersion(_ version: String?) throws -> HelperSettings {
+        var settings = load()
+        settings.skippedUpdateVersion = version
+        return try save(settings)
+    }
+
+    @discardableResult
+    public func setNotifiedUpdateVersion(_ version: String?) throws -> HelperSettings {
+        var settings = load()
+        settings.notifiedUpdateVersion = version
+        return try save(settings)
+    }
+
+    @discardableResult
+    public func setLastLaunchedVersion(_ version: String?) throws -> HelperSettings {
+        var settings = load()
+        settings.lastLaunchedVersion = version
         return try save(settings)
     }
 

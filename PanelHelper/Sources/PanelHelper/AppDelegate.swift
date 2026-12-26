@@ -56,13 +56,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusController = StatusItemController()
         let appVersionString = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
         let currentVersion = SemanticVersion(appVersionString) ?? SemanticVersion(major: 0)
+        let updatePublicKey = Bundle.main.object(forInfoDictionaryKey: "HopUpdatePublicKey") as? String
         updateController = UpdateController(
             fetch: {
                 try await GitHubReleaseClient(userAgent: "Hop/\(appVersionString)").fetchLatestRelease()
             },
+            downloader: URLSessionUpdateDownloader(),
+            installer: UpdateInstaller(),
             settingsStore: settingsStore,
             currentVersion: currentVersion,
-            openURL: { NSWorkspace.shared.open($0) }
+            publicKeyBase64: updatePublicKey
         )
         settingsViewModel = SettingsViewModel(
             currentVersion: appVersionString,
@@ -77,18 +80,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     canPostEvents: false
                 ))
             },
-            updateStateProvider: { [weak self] in self?.updateController?.state ?? UpdateController.State() },
+            updateStateProvider: { [weak self] in self?.updateController?.state ?? UpdateState() },
             openSystemSettings: { [weak self] in self?.requestAccessibility() },
             checkUpdates: { [weak self] in self?.updateController?.checkNow(manual: true) },
             setAutoCheck: { [weak self] enabled in self?.updateController?.setAutoCheckEnabled(enabled) },
             skipUpdate: { [weak self] release in self?.updateController?.skip(release) },
             unskipUpdate: { [weak self] in self?.updateController?.unskip() },
+            downloadAndInstall: { [weak self] release in self?.updateController?.downloadAndInstall(release) },
+            cancelDownload: { [weak self] in self?.updateController?.cancelDownload() },
+            clearLastUpdatedBanner: { [weak self] in self?.updateController?.clearLastUpdatedBanner() },
             openURL: { NSWorkspace.shared.open($0) }
         )
         settingsWindowController = SettingsWindowController(viewModel: settingsViewModel)
         statusController.onOpenSettings = { [weak self] in self?.openSettings(tab: .permissions) }
         statusController.onCheckUpdates = { [weak self] in self?.handleCheckUpdatesMenu() }
         statusController.onQuit = { NSApp.terminate(nil) }
+        updateController.onOpenSettings = { [weak self] in self?.openSettings(tab: .updates) }
         updateController.onStateChange = { [weak self] state in
             self?.settingsViewModel.applyUpdateState(state)
         }
@@ -386,7 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleCheckUpdatesMenu() {
         openSettings(tab: .updates)
-        if !updateController.hasKnownAvailableUpdate() {
+        if !updateController.hasKnownAvailableUpdate() && updateController.state.canStartCheck {
             updateController.checkNow(manual: true)
         }
     }

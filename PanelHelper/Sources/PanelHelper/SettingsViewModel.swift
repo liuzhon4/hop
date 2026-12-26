@@ -12,7 +12,7 @@ final class SettingsViewModel: NSObject, ObservableObject {
 
     @Published var selectedTab: Tab = .permissions
     @Published private(set) var status: AccessibilityStatus
-    @Published private(set) var updateState: UpdateController.State
+    @Published private(set) var updateState: UpdateState
     let currentVersion: String
 
     var openSystemSettings: () -> Void
@@ -20,21 +20,27 @@ final class SettingsViewModel: NSObject, ObservableObject {
     var setAutoCheck: (Bool) -> Void
     var skipUpdate: (ReleaseInfo) -> Void
     var unskipUpdate: () -> Void
+    var downloadAndInstall: (ReleaseInfo) -> Void
+    var cancelDownload: () -> Void
+    var clearLastUpdatedBanner: () -> Void
     var openURL: (URL) -> Void
 
     private let statusProvider: () -> AccessibilityStatus
-    private let updateStateProvider: () -> UpdateController.State
+    private let updateStateProvider: () -> UpdateState
     private var timer: Timer?
 
     init(
         currentVersion: String,
         statusProvider: @escaping () -> AccessibilityStatus,
-        updateStateProvider: @escaping () -> UpdateController.State,
+        updateStateProvider: @escaping () -> UpdateState,
         openSystemSettings: @escaping () -> Void,
         checkUpdates: @escaping () -> Void,
         setAutoCheck: @escaping (Bool) -> Void,
         skipUpdate: @escaping (ReleaseInfo) -> Void,
         unskipUpdate: @escaping () -> Void,
+        downloadAndInstall: @escaping (ReleaseInfo) -> Void,
+        cancelDownload: @escaping () -> Void,
+        clearLastUpdatedBanner: @escaping () -> Void,
         openURL: @escaping (URL) -> Void
     ) {
         self.currentVersion = currentVersion
@@ -47,6 +53,9 @@ final class SettingsViewModel: NSObject, ObservableObject {
         self.setAutoCheck = setAutoCheck
         self.skipUpdate = skipUpdate
         self.unskipUpdate = unskipUpdate
+        self.downloadAndInstall = downloadAndInstall
+        self.cancelDownload = cancelDownload
+        self.clearLastUpdatedBanner = clearLastUpdatedBanner
         self.openURL = openURL
         super.init()
     }
@@ -55,7 +64,7 @@ final class SettingsViewModel: NSObject, ObservableObject {
         status = statusProvider()
     }
 
-    func applyUpdateState(_ state: UpdateController.State) {
+    func applyUpdateState(_ state: UpdateState) {
         updateState = state
     }
 

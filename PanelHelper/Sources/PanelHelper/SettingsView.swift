@@ -233,10 +233,10 @@ private struct UpdatesTabView: View {
                 )
                 .toggleStyle(.switch)
                 HStack(spacing: 10) {
-                    Button(model.updateState.isChecking ? "正在检查…" : "立即检查") {
+                    Button(isChecking ? "正在检查…" : "立即检查") {
                         model.checkUpdates()
                     }
-                    .disabled(model.updateState.isChecking)
+                    .disabled(!model.updateState.canStartCheck || isChecking)
                     Text(lastCheckedText)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -253,6 +253,11 @@ private struct UpdatesTabView: View {
         }
     }
 
+    private var isChecking: Bool {
+        if case .checking = model.updateState.phase { return true }
+        return false
+    }
+
     private var lastCheckedText: String {
         guard let date = model.updateState.lastCheckedAt else { return "尚未检查" }
         let formatter = DateFormatter()
@@ -263,23 +268,35 @@ private struct UpdatesTabView: View {
 
     @ViewBuilder
     private var resultView: some View {
-        if model.updateState.isChecking {
+        switch model.updateState.phase {
+        case .checking:
             Text("正在检查…")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-        } else if let result = model.updateState.result {
-            switch result {
-            case .upToDate(let version):
-                Text("已是最新版本（v\(version)）")
-                    .font(.callout)
-                    .foregroundStyle(.green)
-            case .available(let release, let skipped):
-                availableView(release, skipped: skipped)
-            case .failed(let message):
-                Text("检查失败：\(message)")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-            }
+        case .idle:
+            EmptyView()
+        case .upToDate(let version):
+            Text("已是最新版本（v\(version)）")
+                .font(.callout)
+                .foregroundStyle(.green)
+        case .available(let release, let skipped):
+            availableView(release, skipped: skipped)
+        case .downloading(let release, let progress):
+            Text("正在下载 v\(release.version)… \(Int((progress * 100).rounded(.down)))%")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        case .verifying:
+            Text("正在校验更新…")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        case .installing:
+            Text("正在安装更新…")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        case .failed(_, let message, _):
+            Text("更新失败：\(message)")
+                .font(.callout)
+                .foregroundStyle(.red)
         }
     }
 

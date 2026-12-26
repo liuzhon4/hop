@@ -8,7 +8,6 @@
 
 <p align="center">
   <a href="https://github.com/liuzhon4/hop/releases/latest"><img src="https://img.shields.io/github/v/release/liuzhon4/hop?label=release" alt="Latest release"></a>
-  <a href="https://github.com/liuzhon4/hop/actions/workflows/ci.yml"><img src="https://github.com/liuzhon4/hop/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/liuzhon4/hop/releases"><img src="https://img.shields.io/github/downloads/liuzhon4/hop/total" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple&logoColor=white" alt="macOS 14+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
@@ -37,7 +36,9 @@ When you upload a file or press ⌘O, macOS opens a native file panel — usuall
 - **Selectable targets** — with multiple windows, click any row to change the target. Folders you are already in or that are empty are marked and cannot be confirmed; your selection is never silently skipped.
 - **Once per panel** — each new open panel prompts again; the same panel is navigated at most once.
 - **Fail-closed by design** — Save panels, custom file pickers, multiple panels, truncated snapshots, unmatched windows or panels without directory evidence are ignored without prompting or sending any key events. Empty target folders and missing Finder windows are skipped; if you are already in the target folder, it only says so.
-- **Local only** — uses public Accessibility / CoreGraphics APIs only. No Screen Recording, Input Monitoring, Full Disk Access, or Apple Events. No network code, no telemetry.
+- **Settings window** — the menu bar's **Settings…** opens a three-tab window: Permissions & Modes (plain-language explanation of both authorization modes plus live status checks), Updates, and About. On first use, and after an update leaves Hop unauthorized, the first-use guide opens automatically.
+- **Update notices** — checks GitHub Releases on launch and every 24 hours (can be turned off in Settings). A new version only shows a notice and opens the release page; you download and install it manually — Hop never downloads or replaces itself.
+- **Local, no telemetry** — uses public Accessibility / CoreGraphics APIs only. No Screen Recording, Input Monitoring, Full Disk Access, or Apple Events. The only network access is the optional GitHub Releases update check (notice only, manual download); no other network access.
 
 ## Download & Install
 
@@ -60,14 +61,14 @@ Requirements: macOS 14+, Swift 6 (Xcode 16 or matching Command Line Tools).
 open PanelHelper/build/轻跳.app
 ```
 
-On first launch (before permission is granted) Hop shows an onboarding prompt and opens **System Settings → Privacy & Security**.
+On first launch (before permission is granted) Hop automatically opens the **轻跳设置** window on its “Permissions & Modes” tab; click “打开系统设置” (Open System Settings) to go to **System Settings → Privacy & Security**.
 
-**macOS 27.3 and later**: the system asks how “轻跳” may control other apps in **System & App Protection Override**:
+**macOS 27.3 and later**: the system asks how “轻跳” may control other apps in **System & App Protection Override**. Pick the mode you want:
 
-1. Click **Choose Apps** (the blue default button) and select only **Finder** plus the apps where you open file panels (e.g. TextEdit, Chrome, Safari, Claude).
-2. Do **not** click **Override System Protections**. That is the global “control your entire Mac and all apps” grant, and its review screen asks you to acknowledge access to all data, photos, browsing history and input monitoring. Hop needs none of that.
+- **All apps**: click **Override System Protections**, confirm the 5 items (OK each), then click **Allow System & App Protection Override**. Hop then works in every app, including apps installed later. Those 5 items are macOS's generic risk disclosure for granting control of the entire Mac and all apps; they are not permissions Hop requests. Hop only reads Finder window paths and the frontmost app's open panel, and sends keys only after you click “是”.
+- **Selected apps only**: click **Choose Apps**, then add **Finder** and the apps where you open file panels (e.g. TextEdit, Chrome, Safari) via the “+” button. Grants apply only to the apps you pick, new apps must be added later, and per-app grants do not include global key-event posting, so jumping may not complete.
 
-On macOS 27.3 Hop requests Accessibility per app (`AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionTargetBundleIdentifier`): it reads Finder window paths, and only detects panels and sends navigation keys in the apps you allowed. If you later use Hop in an app that is not allowed yet, open the menu bar icon → **Accessibility permission: not granted** and add that app under **Choose Apps** in System Settings.
+If the “Choose Apps for ‘轻跳.app’ to Control” sheet does not appear automatically, click “+” at the bottom-left of the System Settings list → Recently Requested → 轻跳.app. After configuring, click “重新检测” (Re-check) in Settings; the status card should show “已授权 · 所有 App” or “已授权 · 仅所选 App”. On macOS 27.3 Hop checks and requests Accessibility per target bundle ID with `AXIsProcessTrustedWithOptions` and `kAXTrustedCheckOptionTargetBundleIdentifier`; it never asks for control of all apps by itself.
 
 **Earlier macOS**: enable `轻跳` in **System Settings → Privacy & Security → Accessibility**. If it does not take effect, quit from the menu bar and reopen. Without permission Hop does not detect panels, show the prompt, or send any key events.
 
@@ -78,7 +79,7 @@ On macOS 27.3 Hop requests Accessibility per app (`AXIsProcessTrustedWithOptions
 3. The floating prompt lists every Finder window's current folder (or just the path when there is one window). Pick a target, then click **是 (Yes)** or **否 (No)**.
 4. To change folder: keep the panel open, switch to Finder, browse to a new folder, switch back — the prompt updates automatically, then click **是**.
 
-The menu bar icon only offers **Accessibility permission** and **Quit 轻跳**.
+The menu bar icon offers four entries: **Accessibility permission**, **Settings…**, **Check for Updates…**, and **Quit 轻跳**.
 
 ## Scope
 
@@ -93,8 +94,10 @@ The menu bar icon only offers **Accessibility permission** and **Quit 轻跳**.
 
 ## Permissions & Privacy
 
-- Requires **Accessibility** permission only — scoped per app on macOS 27.3+ (Finder plus the apps you select) — not Screen Recording, Input Monitoring, Full Disk Access, or Apple Events.
-- No networking code, no telemetry, no auto-update.
+- Requires **Accessibility** permission only (checked per target app on macOS 27.3+, or granted as a global override by you in System Settings) — not Screen Recording, Input Monitoring, Full Disk Access, or Apple Events.
+- The settings window only reads authorization status and never triggers a permission prompt; only clicking “Open System Settings” requests access.
+- No telemetry, no auto-install; the only network access is the GitHub Releases update check (notice only, manual download), which sends no account or device information.
+- Current builds are ad-hoc signed: after manually installing a new version macOS treats it as a new app, so complete the first-use setup again (the settings window opens the guide automatically).
 - Navigation keys (`⌘⇧G` → type path → `Return`) are sent only after you click **是**.
 - Logged paths are redacted by default (only the last path component is kept); detailed paths are off by default.
 - See [docs/PRIVACY.md](docs/PRIVACY.md) for details.
@@ -102,6 +105,7 @@ The menu bar icon only offers **Accessibility permission** and **Quit 轻跳**.
 ## Known Limitations
 
 - Tested only on macOS 27.3 (Build 26C62) arm64; minimum supported version is macOS 14.
+- On macOS 27.3 the “Override System Protections” review page lists five global risks (all data, photos, browsing history, input monitoring). That is the system's generic warning for controlling the entire Mac and all apps, not permissions Hop requests; choose it only if you want Hop to work in every app, otherwise use “Choose Apps”.
 - Only apps exposing the standard native `open-panel` structure are supported; other panel types fail closed (no prompt).
 - While Finder is focused the floating window hides; it reappears with the updated path when you return to the panel. Separate-Space Finder windows, Stage Manager, and full-screen were not individually verified.
 - If you click **是** extremely quickly (~100 ms) after switching back from Finder, Safari may not be ready for the shortcut yet and the prompt reports “定位未执行” (fail-closed). A consumed panel is not retried; reopen the panel.
@@ -127,7 +131,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 ## Development & Testing
 
 ```bash
-# PanelHelper core tests (29 tests)
+# PanelHelper core tests (34 tests)
 swift run --package-path PanelHelper PanelHelperCoreTests
 
 # PanelProbe core tests (159 tests); build axprobe first

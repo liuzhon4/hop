@@ -7,12 +7,19 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 设置窗口（状态栏“设置…”）：三栏“权限与模式 / 更新 / 关于”，展示当前授权状态（全局覆盖 / 仅所选 App / 未授权、Finder、最近使用的 App、按键发送能力）。
+- 首次使用配置引导：分步说明 macOS 27.3 的两种授权模式（覆盖系统保护 / 选取 App）与旧版 macOS 步骤；未授权首次启动和版本更新后自动打开。
+- 更新提示：启动后与每 24 小时检查 GitHub Releases（可关闭；只提示并打开 release 页面，由用户手动下载，不自动下载或安装）；设置窗口展示 release notes，可跳过版本。
+- `HelperSettings` 新增 `autoCheckUpdates`、`lastUpdateCheckAt`、`skippedUpdateVersion`、`notifiedUpdateVersion`、`lastLaunchedVersion`。
+
 ### 变更
 
-- macOS 27.3+ 改为按 App 申请辅助功能权限：向 `AXIsProcessTrustedWithOptions` 传入 `kAXTrustedCheckOptionTargetBundleIdentifier`（Finder、当前 App 与正在运行的常用 App），不再发起“控制所有 App”的全局请求，首次授权不会再进入“覆盖系统保护”的 5 项全局风险总览。
+- macOS 27.3+ 改为按 App 申请辅助功能权限：向 `AXIsProcessTrustedWithOptions` 传入 `kAXTrustedCheckOptionTargetBundleIdentifier`（Finder、当前 App 与正在运行的常用 App），不再发起“控制所有 App”的全局请求；权限状态采集新增全局覆盖探测（`AccessibilityStatus`）并与按 App 校验分开显示。
 - 权限状态检查与导航授权改为按目标 App 查询；前台 App 变化时刷新状态栏权限状态，`NavigationCoordinator` 按面板 App 的 bundle ID 校验权限。
-- 首次引导与菜单栏授权说明：在 macOS 27.3 的“系统与 App 保护覆盖”中应点“选取 App”并只勾选 Finder 和需要的 App，不要点“覆盖系统保护”。
-- README / README.en / PRIVACY 更新 macOS 27.3+ 的授权步骤与隐私说明。
+- 首次引导由 `NSAlert` 改为设置窗口内引导，菜单栏授权说明同时如实说明两种模式；README / README.en / PRIVACY 更新授权步骤、更新检查与隐私说明。
+- 移除 GitHub Actions CI（`.github/workflows/ci.yml`）与 README CI 徽章；发布前改为本地运行测试（见 `docs/RELEASING.md`）。
 
 ## [0.3.0] - 2026-12-25
 

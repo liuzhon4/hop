@@ -6,7 +6,7 @@ writes, and what it never does.
 ## Permissions
 
 Hop requests **Accessibility** permission only. On macOS 27.3 and later the
-permission is scoped to individual apps.
+permission can be scoped to individual apps or granted as a global override.
 
 | Permission | Requested | Why |
 |---|---|---|
@@ -16,31 +16,56 @@ permission is scoped to individual apps.
 | Full Disk Access | No | — |
 | Apple Events / Automation | No | — |
 
-### macOS 27.3+: per-app authorization
+The settings window only reads authorization status (`AXIsProcessTrusted`,
+per-target checks, `CGPreflightPostEventAccess`); those checks never show a
+system prompt. The only action that requests permission is the "打开系统设置"
+button in the settings window or the equivalent menu-bar entry.
 
-macOS 27.3 turns Accessibility into **System & App Protection Override**. Hop
+### macOS 27.3+: two authorization modes
+
+macOS 27.3 folds Accessibility into **System & App Protection Override**. Hop
 passes `kAXTrustedCheckOptionTargetBundleIdentifier` to
-`AXIsProcessTrustedWithOptions`, so it never asks to control all applications:
+`AXIsProcessTrustedWithOptions`, so it never asks to control all applications
+on its own. Two modes exist:
 
-- The first-run prompt lists only Finder, the frontmost app and other regular
-  running apps. In System Settings click **Choose Apps** and select just Finder
-  and the apps whose panels you want Hop to handle.
-- Do **not** click **Override System Protections**. That grants control of the
-  entire Mac and all apps; its review page lists all data, photos, browsing
-  history and input monitoring because that global grant covers everything.
-  Hop does not use any of those scopes and never needs the override.
-- All trust checks (status item, onboarding, navigation gate) query the
-  specific target bundle IDs, not the global "trusted for all apps" flag.
+- **Choose Apps (per app)** — you pick Finder and the apps whose panels Hop
+  should handle. Hop only checks and uses those target bundle IDs. New apps
+  must be added manually, and per-app grants do not include global key-event
+  posting, so jumping may not complete in this mode.
+- **Override System Protections (global)** — grants control of the entire Mac
+  and all apps. Its review page lists all data, photos, browsing history and
+  input monitoring because that global grant covers everything. Hop does not
+  use any of those scopes; choose it only if you want Hop to work in every app
+  (including apps installed later).
+
+Hop never asks for the global override itself; it only explains both modes and
+reports which one is active. All trust checks (status item, settings window,
+onboarding, navigation gate) query the specific target bundle IDs and the
+global override flag separately.
 
 When permission is not granted for a target app, Hop does not detect that
 app's panels, does not show the floating prompt, and does not send any key
 events.
 
-## Network
+## Update checks and network
 
-Hop contains **no networking code**: no `URLSession`, no sockets, no network
-framework usage, no analytics, no crash reporting, no telemetry, and no
-auto-update.
+Hop contains no analytics, crash reporting, telemetry, accounts or auto-install
+code. The only network request it can make is an update check:
+
+- **Endpoint**: `GET https://api.github.com/repos/liuzhon4/hop/releases/latest`
+- **When**: 5 seconds after launch when “启动时自动检查更新” is on and the last
+  successful check was ≥ 24 hours ago (re-checked hourly afterwards); or when
+  you click “立即检查” / “检查更新…”. With automatic checks off, no automatic
+  request is made.
+- **Headers**: `Accept: application/vnd.github+json`,
+  `User-Agent: Hop/<version>`, `X-GitHub-Api-Version: 2022-11-28`.
+- **What is not sent**: no account, device identifier, usage data or query
+  parameters. An ephemeral `URLSession` is used with no cookies and no cache.
+  GitHub, as the host, still sees your IP address as with any HTTPS request.
+- **What is done with the response**: compares the release tag with the current
+  version and may show release notes. “前往 GitHub 下载” opens the validated
+  `https://github.com/liuzhon4/hop/releases/...` page in your default browser.
+  Hop never downloads, replaces or executes an update itself.
 
 ## What is read
 
@@ -61,13 +86,13 @@ auto-update.
 
 | Location | Content |
 |---|---|
-| `~/Library/Application Support/com.liuzhon4.hop/settings.json` | `onboardingShown`, `logDetailedPaths` (detailed-path logging is off by default). |
+| `~/Library/Application Support/com.liuzhon4.hop/settings.json` | `onboardingShown`, `logDetailedPaths`, `autoCheckUpdates`, `lastUpdateCheckAt`, `skippedUpdateVersion`, `notifiedUpdateVersion`, `lastLaunchedVersion` (detailed-path logging is off by default). |
 | `~/Library/Logs/PanelHelper/panel-helper.log` | Local diagnostic events (panel detected, prompt shown/confirmed/declined, navigation result). Paths are redacted by default to `…/<last component>`. |
 | `~/.hop/safety-store/` | Generation-token ledger and cross-process lock for navigation safety (directory mode `0700`). |
 | `~/Library/Application Support/com.liuzhon4.hop/shared-folder.json` | Legacy shared-folder bridge, only if written by `scripts/publish-folder.py`; not used by the current UI. |
 | `PANEL_HELPER_STATE_FILE` (only when the env var is set) | Debug/state snapshot for tests. |
 
-Nothing is uploaded anywhere.
+No usage data or telemetry is uploaded anywhere.
 
 ## Key events
 

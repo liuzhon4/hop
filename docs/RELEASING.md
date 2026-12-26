@@ -4,6 +4,20 @@ This document describes how to produce a release build and publish it to GitHub
 Releases. **Nothing here is run automatically; publishing requires an explicit
 manual step.**
 
+## 0. Local verification before release
+
+GitHub Actions CI has been retired for this solo-maintained repository; run the
+checks locally before tagging:
+
+```bash
+swift build --package-path PanelProbe --product axprobe
+swift run --package-path PanelProbe PanelProbeCoreTests
+swift run --package-path PanelHelper PanelHelperCoreTests
+./PanelHelper/scripts/build.sh
+```
+
+Expected: `159 tests passed`, `34 tests passed`, and a successful build.
+
 ## 1. Bump the version
 
 Edit `PanelHelper/Sources/PanelHelper/Info.plist`:
@@ -65,5 +79,13 @@ Notes:
   not committed to the repository.
 - The filename in the Release asset must stay `Hop-<version>.zip` so that
   `releases/latest/download/Hop-<version>.zip` works.
+- Update checks read `https://api.github.com/repos/liuzhon4/hop/releases/latest`.
+  The release must be published (not a draft, not a prerelease) with a
+  semantic version tag `v<version>`; other tags are rejected by the client.
+- Release builds are ad-hoc signed by default. Replacing the app with a new
+  version changes its code fingerprint, so macOS treats it as a new app and
+  Accessibility / Override grants are reset. Release notes should remind users
+  to complete the first-use guide again (the settings window opens it
+  automatically when the version changes and permission is missing).
 - Only run the `git push` / `gh release create` commands after the repository
   owner has approved publishing.

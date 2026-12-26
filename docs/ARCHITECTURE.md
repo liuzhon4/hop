@@ -27,9 +27,11 @@ hop/
 
 | Component | Responsibility |
 |---|---|
-| `AppDelegate.swift` | Owns the 250 ms poll loop. Reloads settings on change, resolves the Finder window folders (throttled when no panel is open), polls the panel detector, tracks the selected target, updates the floating prompt and status item, handles select/confirm/decline. |
+| `AppDelegate.swift` | Owns the 250 ms poll loop. Reloads settings on change, resolves the Finder window folders (throttled when no panel is open), polls the panel detector, tracks the selected target, updates the floating prompt and status item, handles select/confirm/decline. Also collects `AccessibilityStatus` (per-target checks, global override flag, `CGPreflightPostEventAccess`), tracks the last non-Hop/non-System-Settings frontmost app, opens the settings window, and runs the first-use/post-update launch guide. |
 | `FloatingPanelController.swift` | Renders the non-activating floating prompt (`.nonactivatingPanel`, borderless, floating level, joins all Spaces, full-screen auxiliary). Shows the target path and **是 / 否** buttons; with multiple Finder windows renders a selectable row list (up to 5 visible rows plus scrolling) while staying non-activating. |
-| `StatusItemController.swift` | Menu bar item with two entries: Accessibility permission status / request and Quit. |
+| `StatusItemController.swift` | Menu bar item with Accessibility permission status, **设置…**, **检查更新…** (or **有新版本 vX.Y.Z…**) and **退出 轻跳**. |
+| `SettingsWindowController.swift` / `SettingsView.swift` / `SettingsViewModel.swift` | SwiftUI settings window hosted in an `NSWindow`: 权限与模式 (status card, mode explanations, first-use steps), 更新 (auto-check toggle, check now, release notes, download link, skip version), 关于. Polls permission status every second while visible and reflects `UpdateController` state. |
+| `UpdateController.swift` | Notification-only update checks: launch + 24 h schedule, manual checks, `HelperSettings` persistence, one-time `NSAlert` per new version, menu title updates; never downloads or installs an update. |
 | `PanelDetector` | Reads the frontmost app's Accessibility snapshot, classifies it as a native open panel and produces a `PanelObservation` (generation token, bundle ID, PID, app name, window number, frame, directory evidence). Never mutates UI. |
 | `FolderSourceResolver` | Resolves every open Finder window's current directory via Accessibility (`FinderFolderReader.folderURLs`), focused window first, de-duplicated and bounded; windows without a consistent directory chain are skipped. |
 | `ConfirmPrompt` | Pure function that maps observation + candidate targets (ready / empty / already-at-target) + selected target + permission + navigation state to prompt content and status text. Decline is remembered per token as the candidate-path signature, so a changed folder list re-prompts. |
@@ -39,6 +41,11 @@ hop/
 Core modules retained from earlier iterations but **not wired into the simplified
 UI** (kept for the safety core and tests): `AutoLocate`, `AttemptedTokenStore`,
 `LoginItem`, `SharedFolderBridge` / `FolderSourceKind.manual` / `.shared`.
+
+`PanelHelperCore` also contains `AccessibilityStatus` (authorization mode
+evaluation, external-app tracking filter, launch-guide policy) and
+`UpdateChecking` (`SemanticVersion`, `GitHubReleaseDecoder`, `UpdateEvaluator`,
+`UpdateSchedule`, `UpdateAlertPolicy`, `GitHubReleaseClient`).
 
 ## PanelProbe (core library + probes)
 
@@ -51,8 +58,9 @@ navigation engine:
 - **Permissions** (`AccessibilityPermission`): on macOS 27.3+ trust checks and
   prompts pass `kAXTrustedCheckOptionTargetBundleIdentifier` so access is
   requested and verified per target app (Finder, frontmost app, running regular
-  apps); earlier systems use the global Accessibility check. Hop never asks to
-  control all applications.
+  apps); `isTrustedForAllApplications()` checks the separate global override
+  (`kAXTrustedCheckTargetAllApplications`); earlier systems use the global
+  Accessibility check. Hop never asks to control all applications by itself.
 - **Classification** (`PanelClassifier`): requires a unique `AXWindow`/`AXSheet`
   with identifier `open-panel`, native Cancel/Open button pair, `ListView` rows
   whose `AXURL` proves a consistent directory, no selected row, non-truncated
@@ -117,8 +125,10 @@ Two executables live alongside the library:
 - Key events (`⌘⇧G`, `Return`) are posted only after explicit user confirmation
   and an authorized manifest; the `ReturnLease` bounds the time between
   verification and Return.
-- No network code and no telemetry; only public Accessibility and CoreGraphics
-  APIs are used.
+- No telemetry. The only network access is the update check against GitHub
+  Releases metadata (notification only; no download or install). Panel reading,
+  classification and navigation use only public Accessibility and CoreGraphics
+  APIs.
 
 ## Environment variables
 
@@ -137,7 +147,7 @@ Two executables live alongside the library:
 ## Testing layers
 
 1. **Core unit tests** (fast, no UI):
-   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 29 tests.
+   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 34 tests.
    - `swift build --package-path PanelProbe --product axprobe` then
      `swift run --package-path PanelProbe PanelProbeCoreTests` — 159 tests
      (the CLI-related tests look for `axprobe` next to the test executable).

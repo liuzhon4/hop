@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PanelHelperCore
 import PanelProbeCore
@@ -113,6 +114,7 @@ enum PanelHelperCoreTests {
             ("settings update fields default and migrate", testHelperSettingsUpdateFields),
             ("semantic version parses and compares", testSemanticVersion),
             ("github release decoder validates metadata", testGitHubReleaseDecoder),
+            ("github release asset decoding", testGitHubReleaseAssetDecoding),
             ("system settings launch always opens pane", testSystemSettingsLaunchAlwaysOpensPane),
             ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
@@ -1053,8 +1055,9 @@ enum PanelHelperCoreTests {
 
     static func testGitHubReleaseDecoder() throws {
         func json(tag: String = "v0.4.0", url: String = "https://github.com/liuzhon4/hop/releases/tag/v0.4.0", draft: Bool = false, prerelease: Bool = false) -> Data {
-            Data("""
-            {"tag_name":"\(tag)","name":"轻跳 Hop v0.4.0","body":"- 更新说明","html_url":"\(url)","published_at":"2026-12-26T03:00:00Z","draft":\(draft),"prerelease":\(prerelease)}
+            let asset = "{\"name\":\"Hop-0.4.0.zip\",\"size\":1,\"digest\":\"sha256:\(String(repeating: "a", count: 64))\",\"browser_download_url\":\"https://github.com/liuzhon4/hop/releases/download/v0.4.0/Hop-0.4.0.zip\"}"
+            return Data("""
+            {"tag_name":"\(tag)","name":"轻跳 Hop v0.4.0","body":"- 更新说明","html_url":"\(url)","published_at":"2026-12-26T03:00:00Z","draft":\(draft),"prerelease":\(prerelease),"assets":[\(asset)]}
             """.utf8)
         }
         let release = try GitHubReleaseDecoder.decode(data: json())
@@ -1082,6 +1085,50 @@ enum PanelHelperCoreTests {
         try expectError(Data("not json".utf8), .decodingFailed, "invalid json rejected")
     }
 
+    static func testGitHubReleaseAssetDecoding() throws {
+        let digest = String(repeating: "a", count: 64)
+        let zipName = "Hop-0.5.0.zip"
+        let base = "https://github.com/liuzhon4/hop/releases/download/v0.5.0/"
+        func json(assets: String) -> Data {
+            Data("""
+            {"tag_name":"v0.5.0","name":"轻跳 Hop v0.5.0","body":"notes","html_url":"https://github.com/liuzhon4/hop/releases/tag/v0.5.0","published_at":"2026-12-26T03:00:00Z","draft":false,"prerelease":false,"assets":[\(assets)]}
+            """.utf8)
+        }
+        func zipAsset(digestValue: String = "sha256:\(String(repeating: "a", count: 64))", url: String = "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip", name: String = "Hop-0.5.0.zip") -> String {
+            "{\"name\":\"\(name)\",\"size\":1234,\"digest\":\"\(digestValue)\",\"browser_download_url\":\"\(url)\"}"
+        }
+        func sigAsset(url: String = "https://github.com/liuzhon4/hop/releases/download/v0.5.0/Hop-0.5.0.zip.sig") -> String {
+            "{\"name\":\"Hop-0.5.0.zip.sig\",\"size\":64,\"digest\":null,\"browser_download_url\":\"\(url)\"}"
+        }
+        func expectDecodeError(_ data: Data, _ expected: UpdateCheckError, _ message: String) throws {
+            do {
+                _ = try GitHubReleaseDecoder.decode(data: data)
+                throw TestFailure(description: "\(message): expected error")
+            } catch let error as UpdateCheckError {
+                try expectEqual(error, expected, message)
+            }
+        }
+        let withSig = try GitHubReleaseDecoder.decode(data: json(assets: zipAsset() + "," + sigAsset()))
+        try expectEqual(withSig.asset.name, zipName, "zip asset selected")
+        try expectEqual(withSig.asset.size, 1234, "asset size")
+        try expectEqual(withSig.asset.sha256, digest, "digest hex")
+        try expectEqual(withSig.asset.downloadURL.absoluteString, base + "Hop-0.5.0.zip", "download url")
+        try expectEqual(withSig.asset.signatureURL?.absoluteString, base + "Hop-0.5.0.zip.sig", "signature url")
+        let withoutSig = try GitHubReleaseDecoder.decode(data: json(assets: zipAsset()))
+        try expect(withoutSig.asset.signatureURL == nil, "missing sig asset yields nil")
+        let upper = try GitHubReleaseDecoder.decode(data: json(assets: zipAsset(digestValue: "sha256:" + String(repeating: "A", count: 64))))
+        try expectEqual(upper.asset.sha256, digest, "digest normalized to lowercase")
+        try expectDecodeError(json(assets: ""), .missingUpdateAsset, "empty assets")
+        try expectDecodeError(json(assets: sigAsset()), .missingUpdateAsset, "only sig asset")
+        try expectDecodeError(json(assets: zipAsset(name: "Other-0.5.0.zip")), .missingUpdateAsset, "wrong asset name")
+        try expectDecodeError(json(assets: zipAsset(digestValue: "")), .invalidDigest, "empty digest")
+        try expectDecodeError(json(assets: zipAsset(digestValue: "md5:\(digest)")), .invalidDigest, "wrong algorithm")
+        try expectDecodeError(json(assets: zipAsset(digestValue: "sha256:abc")), .invalidDigest, "short digest")
+        try expectDecodeError(json(assets: zipAsset(url: base.replacingOccurrences(of: "https://github.com/", with: "https://evil.example/") + "Hop-0.5.0.zip")), .invalidDownloadURL, "foreign host")
+        try expectDecodeError(json(assets: zipAsset(url: base.replacingOccurrences(of: "https://", with: "http://") + "Hop-0.5.0.zip")), .invalidDownloadURL, "http url")
+        try expectDecodeError(json(assets: zipAsset() + "," + sigAsset(url: "https://evil.example/Hop-0.5.0.zip.sig")), .invalidDownloadURL, "foreign sig host")
+    }
+
     static func testUpdateEvaluatorScheduleAndAlertPolicy() throws {
         let release = ReleaseInfo(
             version: SemanticVersion("0.4.0")!,
@@ -1089,7 +1136,14 @@ enum PanelHelperCoreTests {
             title: "轻跳 Hop v0.4.0",
             notes: "notes",
             releasePageURL: URL(string: "https://github.com/liuzhon4/hop/releases/tag/v0.4.0")!,
-            publishedAt: nil
+            publishedAt: nil,
+            asset: ReleaseAsset(
+                name: "Hop-0.4.0.zip",
+                size: 1,
+                downloadURL: URL(string: "https://github.com/liuzhon4/hop/releases/download/v0.4.0/Hop-0.4.0.zip")!,
+                sha256: String(repeating: "a", count: 64),
+                signatureURL: nil
+            )
         )
         let current = SemanticVersion("0.3.0")!
         try expectEqual(UpdateEvaluator.evaluate(current: current, release: release, skippedVersion: nil), .available(release, skipped: false), "newer release available")

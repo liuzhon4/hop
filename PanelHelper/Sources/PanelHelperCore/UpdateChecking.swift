@@ -40,6 +40,22 @@ public struct SemanticVersion: Equatable, Comparable, Codable, CustomStringConve
     }
 }
 
+public struct ReleaseAsset: Equatable, Codable, Sendable {
+    public let name: String
+    public let size: Int
+    public let downloadURL: URL
+    public let sha256: String
+    public let signatureURL: URL?
+
+    public init(name: String, size: Int, downloadURL: URL, sha256: String, signatureURL: URL?) {
+        self.name = name
+        self.size = size
+        self.downloadURL = downloadURL
+        self.sha256 = sha256
+        self.signatureURL = signatureURL
+    }
+}
+
 public struct ReleaseInfo: Equatable, Codable, Sendable {
     public let version: SemanticVersion
     public let tagName: String
@@ -47,6 +63,7 @@ public struct ReleaseInfo: Equatable, Codable, Sendable {
     public let notes: String
     public let releasePageURL: URL
     public let publishedAt: Date?
+    public let asset: ReleaseAsset
 
     public init(
         version: SemanticVersion,
@@ -54,7 +71,8 @@ public struct ReleaseInfo: Equatable, Codable, Sendable {
         title: String,
         notes: String,
         releasePageURL: URL,
-        publishedAt: Date?
+        publishedAt: Date?,
+        asset: ReleaseAsset
     ) {
         self.version = version
         self.tagName = tagName
@@ -62,6 +80,7 @@ public struct ReleaseInfo: Equatable, Codable, Sendable {
         self.notes = notes
         self.releasePageURL = releasePageURL
         self.publishedAt = publishedAt
+        self.asset = asset
     }
 }
 
@@ -71,10 +90,28 @@ public enum UpdateCheckError: Error, Equatable, Sendable {
     case invalidReleasePageURL
     case invalidVersion(String)
     case decodingFailed
+    case missingUpdateAsset
+    case invalidDigest
+    case missingSignature
+    case invalidDownloadURL
 }
 
 public enum GitHubReleaseDecoder {
     private struct Payload: Decodable {
+        struct Asset: Decodable {
+            let name: String?
+            let size: Int?
+            let digest: String?
+            let browserDownloadURL: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case name
+                case size
+                case digest
+                case browserDownloadURL = "browser_download_url"
+            }
+        }
+
         let tagName: String?
         let name: String?
         let body: String?
@@ -82,6 +119,7 @@ public enum GitHubReleaseDecoder {
         let publishedAt: String?
         let draft: Bool?
         let prerelease: Bool?
+        let assets: [Asset]?
 
         private enum CodingKeys: String, CodingKey {
             case tagName = "tag_name"
@@ -91,6 +129,7 @@ public enum GitHubReleaseDecoder {
             case publishedAt = "published_at"
             case draft
             case prerelease
+            case assets
         }
     }
 
@@ -100,6 +139,17 @@ public enum GitHubReleaseDecoder {
               url.scheme == "https",
               url.host == "github.com",
               url.path.hasPrefix("/liuzhon4/hop/releases/") else {
+            return nil
+        }
+        return url
+    }
+
+    public static func validateDownloadURL(_ raw: String?) -> URL? {
+        guard let raw,
+              let url = URL(string: raw),
+              url.scheme == "https",
+              url.host == "github.com",
+              url.path.hasPrefix("/liuzhon4/hop/releases/download/") else {
             return nil
         }
         return url
@@ -126,14 +176,53 @@ public enum GitHubReleaseDecoder {
         let title = (trimmedName?.isEmpty == false ? trimmedName : nil) ?? "v\(version)"
         let notes = payload.body ?? ""
         let publishedAt = payload.publishedAt.flatMap(parseISO8601)
+        let asset = try decodeAsset(assets: payload.assets ?? [], version: version)
         return ReleaseInfo(
             version: version,
             tagName: tag,
             title: title,
             notes: notes,
             releasePageURL: pageURL,
-            publishedAt: publishedAt
+            publishedAt: publishedAt,
+            asset: asset
         )
+    }
+
+    private static func decodeAsset(assets: [Payload.Asset], version: SemanticVersion) throws -> ReleaseAsset {
+        let zipName = "Hop-\(version.description).zip"
+        guard let zip = assets.first(where: { $0.name == zipName }) else {
+            throw UpdateCheckError.missingUpdateAsset
+        }
+        guard let downloadURL = validateDownloadURL(zip.browserDownloadURL) else {
+            throw UpdateCheckError.invalidDownloadURL
+        }
+        let hexDigest = try normalizedSHA256(zip.digest)
+        var signatureURL: URL?
+        if let signature = assets.first(where: { $0.name == "\(zipName).sig" }) {
+            guard let url = validateDownloadURL(signature.browserDownloadURL) else {
+                throw UpdateCheckError.invalidDownloadURL
+            }
+            signatureURL = url
+        }
+        return ReleaseAsset(
+            name: zipName,
+            size: zip.size ?? 0,
+            downloadURL: downloadURL,
+            sha256: hexDigest,
+            signatureURL: signatureURL
+        )
+    }
+
+    private static func normalizedSHA256(_ raw: String?) throws -> String {
+        guard let raw else { throw UpdateCheckError.invalidDigest }
+        let lowered = raw.lowercased()
+        let prefix = "sha256:"
+        guard lowered.hasPrefix(prefix) else { throw UpdateCheckError.invalidDigest }
+        let hex = String(lowered.dropFirst(prefix.count))
+        guard hex.count == 64, hex.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
+            throw UpdateCheckError.invalidDigest
+        }
+        return hex
     }
 
     private static func parseISO8601(_ raw: String) -> Date? {

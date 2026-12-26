@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreGraphics
 import Foundation
 import PanelHelperCore
 import PanelProbeCore
@@ -31,6 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastPromptVisible = false
     private var lastPromptTarget: String?
     private var lastTargetScan: TimeInterval = 0
+    private var settingsWindowController: SettingsWindowController!
+    private var settingsViewModel: SettingsViewModel!
+    private var updateController: UpdateController!
+    private var lastExternalFrontmostBundleIdentifier: String?
+    private var launchGuideTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         settings = settingsStore.load()
@@ -48,8 +54,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onSelectTarget: { [weak self] path in self?.selectTarget(path) }
         )
         statusController = StatusItemController()
-        statusController.onRequestAccessibility = { [weak self] in self?.requestAccessibility() }
+        let appVersionString = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        let currentVersion = SemanticVersion(appVersionString) ?? SemanticVersion(major: 0)
+        updateController = UpdateController(
+            fetch: {
+                try await GitHubReleaseClient(userAgent: "Hop/\(appVersionString)").fetchLatestRelease()
+            },
+            settingsStore: settingsStore,
+            currentVersion: currentVersion,
+            openURL: { NSWorkspace.shared.open($0) }
+        )
+        settingsViewModel = SettingsViewModel(
+            currentVersion: appVersionString,
+            statusProvider: { [weak self] in
+                self?.currentAccessibilityStatus() ?? AccessibilityStatus(inputs: AccessibilityStatusInputs(
+                    perTargetSupported: false,
+                    globalOverride: false,
+                    anyAccess: false,
+                    finderTrusted: false,
+                    lastExternalBundleIdentifier: nil,
+                    lastExternalTrusted: true,
+                    canPostEvents: false
+                ))
+            },
+            updateStateProvider: { [weak self] in self?.updateController?.state ?? UpdateController.State() },
+            openSystemSettings: { [weak self] in self?.requestAccessibility() },
+            checkUpdates: { [weak self] in self?.updateController?.checkNow(manual: true) },
+            setAutoCheck: { [weak self] enabled in self?.updateController?.setAutoCheckEnabled(enabled) },
+            skipUpdate: { [weak self] release in self?.updateController?.skip(release) },
+            unskipUpdate: { [weak self] in self?.updateController?.unskip() },
+            openURL: { NSWorkspace.shared.open($0) }
+        )
+        settingsWindowController = SettingsWindowController(viewModel: settingsViewModel)
+        statusController.onOpenSettings = { [weak self] in self?.openSettings(tab: .permissions) }
+        statusController.onCheckUpdates = { [weak self] in self?.handleCheckUpdatesMenu() }
         statusController.onQuit = { NSApp.terminate(nil) }
+        updateController.onStateChange = { [weak self] state in
+            self?.settingsViewModel.applyUpdateState(state)
+        }
+        updateController.onMenuTitleChange = { [weak self] title in
+            self?.statusController.updateUpdateTitle(title)
+        }
 
         detector.onChange = { [weak self] observation in self?.observationChanged(observation) }
         coordinator.onStateChange = { [weak self] in self?.refreshUI() }
@@ -63,20 +108,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshFinderTargets()
         lastTargetScan = ProcessInfo.processInfo.systemUptime
         _ = detector.poll()
+        recordExternalFrontmost(detector.lastFrontmost)
         logger.log(
             "launch",
             detail: "folder=\(LogRedactor.path(folderURL?.path ?? "", detailed: settings.logDetailedPaths)) source=finder fallback=\(folderResolution.fallback) axTrusted=\(isAccessibilityTrusted())"
         )
         refreshUI()
+        statusController.updateUpdateTitle(updateController.menuTitle())
+        updateController.start()
 
         let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(pollTimerFired), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        scheduleOnboardingIfNeeded()
+        scheduleLaunchGuideIfNeeded()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        updateController?.stop()
         NotificationCenter.default.removeObserver(self)
         logger.log("terminate")
     }
@@ -95,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let previousFrontmost = detector.lastFrontmost?.bundleIdentifier
         _ = detector.poll()
+        recordExternalFrontmost(detector.lastFrontmost)
         if detector.lastFrontmost?.bundleIdentifier != previousFrontmost {
             refreshUI()
         }
@@ -122,39 +172,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshUI()
     }
 
-    private func scheduleOnboardingIfNeeded() {
-        guard !isAccessibilityTrusted(), !settings.onboardingShown else { return }
-        let timer = Timer(timeInterval: 0.35, target: self, selector: #selector(onboardingTimerFired), userInfo: nil, repeats: false)
+    private func scheduleLaunchGuideIfNeeded() {
+        let timer = Timer(timeInterval: 0.35, target: self, selector: #selector(launchGuideTimerFired), userInfo: nil, repeats: false)
         RunLoop.main.add(timer, forMode: .common)
+        launchGuideTimer = timer
     }
 
-    @objc private func onboardingTimerFired() {
-        guard !isAccessibilityTrusted(), !settings.onboardingShown else { return }
+    @objc private func launchGuideTimerFired() {
+        launchGuideTimer = nil
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+        let firstRun = !settings.onboardingShown
+        let versionChanged = settings.lastLaunchedVersion != current
         do {
-            settings = try settingsStore.setOnboardingShown(true)
+            settings = try settingsStore.setLastLaunchedVersion(current)
             lastSettingsModification = settingsModificationDate()
         } catch {
-            settings.onboardingShown = true
+            settings.lastLaunchedVersion = current
         }
-        logger.log("onboarding_prompted")
+        let authorized = currentAccessibilityStatus().isAuthorized
+        guard LaunchGuidePolicy.shouldOpenSettings(firstRun: firstRun, versionChanged: versionChanged, authorized: authorized) else {
+            return
+        }
+        if !settings.onboardingShown {
+            do {
+                settings = try settingsStore.setOnboardingShown(true)
+                lastSettingsModification = settingsModificationDate()
+            } catch {
+                settings.onboardingShown = true
+            }
+        }
+        logger.log("onboarding_prompted", detail: "mode=settings_window")
         refreshUI()
-        showOnboardingAlert()
-    }
-
-    private func showOnboardingAlert() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "轻跳 需要辅助功能权限"
-        if #available(macOS 27.3, *) {
-            alert.informativeText = "轻跳 只申请控制 Finder 和你批准的 App，用来读取 Finder 窗口路径，并在打开面板里跳转。\n\n点击“打开系统设置”后，请点“选取 App”（不要点“覆盖系统保护”），勾选 Finder 以及 TextEdit、Chrome、Safari、Claude 等你用来打开文件面板的 App。\n\n不需要屏幕录制、输入监控、完全磁盘访问或 Apple Events。"
-        } else {
-            alert.informativeText = "轻跳 只使用辅助功能识别系统打开面板，并在你点击“是”后跳转到最近访问的目录；不需要屏幕录制、输入监控或完全磁盘访问权限。请到 系统设置 → 隐私与安全性 → 辅助功能 中允许 轻跳。"
-        }
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "稍后")
-        if alert.runModal() == .alertFirstButtonReturn {
-            requestAccessibility()
-        }
+        openSettings(tab: .permissions)
     }
 
     @objc private func screenParametersChanged() {
@@ -279,14 +328,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func accessibilityRequestTargets() -> [String] {
+        let selfBundle = Bundle.main.bundleIdentifier
         let running = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular }
             .compactMap(\.bundleIdentifier)
+            .filter { AccessibilityStatusEvaluator.isTrackableExternalBundle($0, selfBundleIdentifier: selfBundle) }
         return AccessibilityPermission.requestTargets(
-            frontmostBundleIdentifier: detector?.lastFrontmost?.bundleIdentifier,
+            frontmostBundleIdentifier: lastExternalFrontmostBundleIdentifier,
             runningRegularBundleIdentifiers: running,
-            excluding: Bundle.main.bundleIdentifier
+            excluding: selfBundle
         )
+    }
+
+    private func currentAccessibilityStatus() -> AccessibilityStatus {
+        let perTargetSupported = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+        )
+        let anyAccess = AXIsProcessTrusted()
+        let lastExternal = lastExternalFrontmostBundleIdentifier
+        let globalOverride: Bool
+        let finderTrusted: Bool
+        let lastExternalTrusted: Bool
+        if perTargetSupported {
+            globalOverride = AccessibilityPermission.isTrustedForAllApplications()
+            finderTrusted = AccessibilityPermission.isTrusted(for: [AccessibilityPermission.finderBundleIdentifier])
+            lastExternalTrusted = lastExternal.map { AccessibilityPermission.isTrusted(for: [$0]) } ?? true
+        } else {
+            globalOverride = false
+            finderTrusted = anyAccess
+            lastExternalTrusted = anyAccess
+        }
+        return AccessibilityStatus(inputs: AccessibilityStatusInputs(
+            perTargetSupported: perTargetSupported,
+            globalOverride: globalOverride,
+            anyAccess: anyAccess,
+            finderTrusted: finderTrusted,
+            lastExternalBundleIdentifier: lastExternal,
+            lastExternalTrusted: lastExternalTrusted,
+            canPostEvents: CGPreflightPostEventAccess()
+        ))
+    }
+
+    private func recordExternalFrontmost(_ front: FrontmostApplication?) {
+        guard let bundle = front?.bundleIdentifier,
+              AccessibilityStatusEvaluator.isTrackableExternalBundle(
+                  bundle,
+                  selfBundleIdentifier: Bundle.main.bundleIdentifier
+              ) else {
+            return
+        }
+        lastExternalFrontmostBundleIdentifier = bundle
+    }
+
+    private func openSettings(tab: SettingsViewModel.Tab) {
+        settingsWindowController.show(tab: tab)
+    }
+
+    private func handleCheckUpdatesMenu() {
+        openSettings(tab: .updates)
+        if !updateController.hasKnownAvailableUpdate() {
+            updateController.checkNow(manual: true)
+        }
     }
 
     private func makePromptContent(trusted: Bool) -> ConfirmPromptContent {
@@ -344,7 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let trusted = isAccessibilityTrusted()
         let prompt = makePromptContent(trusted: trusted)
         floating.update(prompt)
-        statusController.update(axTrusted: trusted)
+        statusController.update(permissionMode: currentAccessibilityStatus().mode)
 
         let observation = detector.current
         if prompt.visible {

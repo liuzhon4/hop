@@ -113,6 +113,7 @@ enum PanelHelperCoreTests {
             ("settings update fields default and migrate", testHelperSettingsUpdateFields),
             ("semantic version parses and compares", testSemanticVersion),
             ("github release decoder validates metadata", testGitHubReleaseDecoder),
+            ("update evaluator schedule and alert policy", testUpdateEvaluatorScheduleAndAlertPolicy),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
         var failures = 0
@@ -1078,6 +1079,33 @@ enum PanelHelperCoreTests {
         try expectError(json(draft: true), .decodingFailed, "draft rejected")
         try expectError(json(prerelease: true), .decodingFailed, "prerelease rejected")
         try expectError(Data("not json".utf8), .decodingFailed, "invalid json rejected")
+    }
+
+    static func testUpdateEvaluatorScheduleAndAlertPolicy() throws {
+        let release = ReleaseInfo(
+            version: SemanticVersion("0.4.0")!,
+            tagName: "v0.4.0",
+            title: "轻跳 Hop v0.4.0",
+            notes: "notes",
+            releasePageURL: URL(string: "https://github.com/liuzhon4/hop/releases/tag/v0.4.0")!,
+            publishedAt: nil
+        )
+        let current = SemanticVersion("0.3.0")!
+        try expectEqual(UpdateEvaluator.evaluate(current: current, release: release, skippedVersion: nil), .available(release, skipped: false), "newer release available")
+        try expectEqual(UpdateEvaluator.evaluate(current: current, release: release, skippedVersion: "0.4.0"), .available(release, skipped: true), "skipped marked")
+        try expectEqual(UpdateEvaluator.evaluate(current: SemanticVersion("0.4.0")!, release: release, skippedVersion: nil), .upToDate(current: SemanticVersion("0.4.0")!), "same version up to date")
+        try expectEqual(UpdateEvaluator.evaluate(current: SemanticVersion("0.5.0")!, release: release, skippedVersion: nil), .upToDate(current: SemanticVersion("0.5.0")!), "older release ignored")
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        try expect(UpdateSchedule.isDue(lastCheck: nil, now: now), "never checked is due")
+        try expect(!UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-(24 * 3600 - 1)), now: now), "23:59:59 not due")
+        try expect(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-24 * 3600), now: now), "24h due")
+        try expect(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(3600), now: now), "clock skew due")
+
+        try expect(UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: nil, notifiedVersion: nil), "first time notifies")
+        try expect(!UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: "0.4.0", notifiedVersion: nil), "skipped does not notify")
+        try expect(!UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: nil, notifiedVersion: "0.4.0"), "same version notifies once")
+        try expect(UpdateAlertPolicy.shouldAutoNotify(release: release, skippedVersion: nil, notifiedVersion: "0.3.0"), "newer version notifies again")
     }
 
     static func testStateSnapshot() throws {

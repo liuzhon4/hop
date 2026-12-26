@@ -146,3 +146,75 @@ public enum GitHubReleaseDecoder {
         return formatter.date(from: raw)
     }
 }
+
+public enum UpdateAvailability: Equatable, Sendable {
+    case upToDate(current: SemanticVersion)
+    case available(ReleaseInfo, skipped: Bool)
+}
+
+public enum UpdateEvaluator {
+    public static func evaluate(current: SemanticVersion, release: ReleaseInfo, skippedVersion: String?) -> UpdateAvailability {
+        guard release.version > current else {
+            return .upToDate(current: current)
+        }
+        return .available(release, skipped: release.version.description == skippedVersion)
+    }
+}
+
+public enum UpdateSchedule {
+    public static let interval: TimeInterval = 86_400
+
+    public static func isDue(lastCheck: Date?, now: Date) -> Bool {
+        guard let lastCheck else { return true }
+        let elapsed = now.timeIntervalSince(lastCheck)
+        return elapsed < 0 || elapsed >= interval
+    }
+}
+
+public enum UpdateAlertPolicy {
+    public static func shouldAutoNotify(release: ReleaseInfo, skippedVersion: String?, notifiedVersion: String?) -> Bool {
+        let version = release.version.description
+        return version != skippedVersion && version != notifiedVersion
+    }
+}
+
+public protocol ReleaseFetching: Sendable {
+    func fetchLatestRelease() async throws -> ReleaseInfo
+}
+
+public final class GitHubReleaseClient: ReleaseFetching, @unchecked Sendable {
+    public static let endpoint = URL(string: "https://api.github.com/repos/liuzhon4/hop/releases/latest")!
+
+    private let session: URLSession
+    private let userAgent: String
+
+    public init(userAgent: String, session: URLSession? = nil) {
+        self.userAgent = userAgent
+        if let session {
+            self.session = session
+        } else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 10
+            configuration.timeoutIntervalForResource = 15
+            configuration.httpCookieStorage = nil
+            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+            self.session = URLSession(configuration: configuration)
+        }
+    }
+
+    public func fetchLatestRelease() async throws -> ReleaseInfo {
+        var request = URLRequest(url: Self.endpoint)
+        request.httpMethod = "GET"
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw UpdateCheckError.invalidResponse
+        }
+        guard http.statusCode == 200 else {
+            throw UpdateCheckError.httpStatus(http.statusCode)
+        }
+        return try GitHubReleaseDecoder.decode(data: data)
+    }
+}

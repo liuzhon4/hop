@@ -111,6 +111,8 @@ enum PanelHelperCoreTests {
             ("accessibility permission targets stay per app", testAccessibilityPermissionTargets),
             ("accessibility status and launch guide policy", testAccessibilityStatusAndLaunchGuidePolicy),
             ("settings update fields default and migrate", testHelperSettingsUpdateFields),
+            ("semantic version parses and compares", testSemanticVersion),
+            ("github release decoder validates metadata", testGitHubReleaseDecoder),
             ("state snapshot round trips prompt fields", testStateSnapshotPrompt)
         ]
         var failures = 0
@@ -1034,6 +1036,48 @@ enum PanelHelperCoreTests {
         try expectEqual(reloaded.notifiedUpdateVersion, "0.4.0", "notified version persisted")
         try expectEqual(reloaded.lastLaunchedVersion, "0.3.0", "last launched version persisted")
         try expectEqual(try JSONDecoder().decode(HelperSettings.self, from: JSONEncoder().encode(reloaded)), reloaded, "settings codable roundtrip")
+    }
+
+    static func testSemanticVersion() throws {
+        try expectEqual(SemanticVersion("v1.2")?.description, "1.2.0", "v prefix and missing patch")
+        try expectEqual(SemanticVersion("0.3.0")?.description, "0.3.0", "description")
+        try expect(SemanticVersion("0.3.0")! < SemanticVersion("0.4.0")!, "minor bump newer")
+        try expect(SemanticVersion("0.9.0")! < SemanticVersion("0.10.0")!, "numeric comparison")
+        try expectEqual(SemanticVersion("1.2.0"), SemanticVersion("1.2"), "trailing zero")
+        try expect(SemanticVersion("") == nil && SemanticVersion("v") == nil && SemanticVersion("1.x") == nil, "invalid numeric parts")
+        try expect(SemanticVersion("1.2.3-beta") == nil && SemanticVersion("1.2.3+build") == nil, "reject pre-release/build suffixes")
+        try expectEqual(SemanticVersion(" 2.0.1 "), SemanticVersion("2.0.1"), "trim whitespace")
+    }
+
+    static func testGitHubReleaseDecoder() throws {
+        func json(tag: String = "v0.4.0", url: String = "https://github.com/liuzhon4/hop/releases/tag/v0.4.0", draft: Bool = false, prerelease: Bool = false) -> Data {
+            Data("""
+            {"tag_name":"\(tag)","name":"轻跳 Hop v0.4.0","body":"- 更新说明","html_url":"\(url)","published_at":"2026-12-26T03:00:00Z","draft":\(draft),"prerelease":\(prerelease)}
+            """.utf8)
+        }
+        let release = try GitHubReleaseDecoder.decode(data: json())
+        try expectEqual(release.version.description, "0.4.0", "tag parsed")
+        try expectEqual(release.title, "轻跳 Hop v0.4.0", "title kept")
+        try expectEqual(release.notes, "- 更新说明", "notes kept")
+        try expectEqual(release.releasePageURL.absoluteString, "https://github.com/liuzhon4/hop/releases/tag/v0.4.0", "release page kept")
+        try expect(release.publishedAt != nil, "published date parsed")
+
+        func expectError(_ data: Data, _ expected: UpdateCheckError, _ message: String) throws {
+            do {
+                _ = try GitHubReleaseDecoder.decode(data: data)
+                throw TestFailure(description: "\(message): expected error")
+            } catch let error as UpdateCheckError {
+                try expectEqual(error, expected, message)
+            }
+        }
+        try expectError(json(url: "https://evil.example/liuzhon4/hop/releases/tag/v0.4.0"), .invalidReleasePageURL, "foreign host rejected")
+        try expectError(json(url: "https://github.com/other/repo/releases/tag/v0.4.0"), .invalidReleasePageURL, "foreign repo rejected")
+        try expectError(json(url: "http://github.com/liuzhon4/hop/releases/tag/v0.4.0"), .invalidReleasePageURL, "http rejected")
+        try expectError(json(tag: "nightly"), .invalidVersion("nightly"), "non-semver tag rejected")
+        try expectError(json(tag: ""), .invalidVersion(""), "empty tag rejected")
+        try expectError(json(draft: true), .decodingFailed, "draft rejected")
+        try expectError(json(prerelease: true), .decodingFailed, "prerelease rejected")
+        try expectError(Data("not json".utf8), .decodingFailed, "invalid json rejected")
     }
 
     static func testStateSnapshot() throws {

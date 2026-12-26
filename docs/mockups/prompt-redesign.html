@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-state="single">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>轻跳 Hop · 浮窗确认 UI 三方向对比</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+
+    --page-bg: #f1f0ec;
+    --page-ink: #1c1c1e;
+    --ink-2: #4c4c53;
+    --muted: #5f5f67;
+    --card-bg: rgba(255, 255, 255, .68);
+    --card-border: rgba(255, 255, 255, .92);
+    --card-shadow: 0 24px 60px rgba(51, 43, 27, .11), 0 2px 8px rgba(0, 0, 0, .04);
+    --scene-bg: linear-gradient(150deg, #e9e3ff 0%, #f8efe1 52%, #e3efff 100%);
+    --scene-border: rgba(255, 255, 255, .7);
+    --blob-1: rgba(255, 205, 130, .7);
+    --blob-2: rgba(145, 183, 255, .65);
+
+    --panel-bg: rgba(255, 255, 255, .86);
+    --panel-bar: rgba(248, 247, 244, .9);
+    --panel-side: rgba(245, 244, 241, .7);
+    --panel-border: rgba(0, 0, 0, .09);
+    --panel-selected: rgba(10, 124, 255, .09);
+
+    --prompt-bg: rgba(252, 252, 254, .82);
+    --prompt-border: rgba(255, 255, 255, .82);
+    --prompt-shadow: 0 20px 48px rgba(29, 25, 18, .2), 0 2px 8px rgba(0, 0, 0, .09), inset 0 1px 0 rgba(255, 255, 255, .7);
+    --prompt-c-bg: rgba(252, 252, 254, .72);
+
+    --accent: #0068e0;
+    --accent-strong: #0058c4;
+    --accent-solid: #0068e0;
+    --accent-solid-hover: #0058c4;
+    --accent-soft: rgba(10, 124, 255, .1);
+    --accent-ring: rgba(10, 124, 255, .34);
+
+    --amber-1: #ffd166;
+    --amber-2: #ffa51f;
+    --amber-ink: #5b3500;
+
+    --ghost-bg: rgba(0, 0, 0, .045);
+    --ghost-hover: rgba(0, 0, 0, .085);
+    --btn-ink: #2c2c30;
+    --chip-bg: rgba(0, 0, 0, .055);
+    --inset-bg: rgba(0, 0, 0, .032);
+    --muted-line: rgba(0, 0, 0, .075);
+    --warn: #9a5200;
+    --warn-bg: rgba(255, 149, 0, .14);
+    --danger: #c9342c;
+    --danger-bg: rgba(255, 59, 48, .12);
+    --tooltip-bg: rgba(28, 28, 32, .94);
+    --tooltip-ink: #f7f7fa;
+
+    --seg-bg: rgba(0, 0, 0, .05);
+    --seg-active: #ffffff;
+    --seg-shadow: 0 1px 4px rgba(0, 0, 0, .08);
+
+    --page-glow-1: rgba(255, 199, 112, .34);
+    --page-glow-2: rgba(139, 178, 255, .28);
+  }
+
+  html[data-theme="dark"] {
+    --page-bg: #0f1012;
+    --page-ink: #f5f5f7;
+    --ink-2: #c9c9cf;
+    --muted: #9a9aa4;
+    --card-bg: rgba(26, 27, 31, .72);
+    --card-border: rgba(255, 255, 255, .08);
+    --card-shadow: 0 28px 70px rgba(0, 0, 0, .42), 0 2px 8px rgba(0, 0, 0, .25);
+    --scene-bg: linear-gradient(150deg, #1b1d3d 0%, #2a1c2d 50%, #102132 100%);
+    --scene-border: rgba(255, 255, 255, .09);
+    --blob-1: rgba(190, 118, 255, .28);
+    --blob-2: rgba(64, 156, 255, .35);
+
+    --panel-bg: rgba(38, 39, 44, .9);
+    --panel-bar: rgba(31, 32, 36, .92);
+    --panel-side: rgba(27, 28, 32, .7);
+    --panel-border: rgba(255, 255, 255, .1);
+    --panel-selected: rgba(77, 163, 255, .16);
+
+    --prompt-bg: rgba(38, 39, 45, .82);
+    --prompt-border: rgba(255, 255, 255, .14);
+    --prompt-shadow: 0 24px 56px rgba(0, 0, 0, .56), 0 2px 8px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .09);
+    --prompt-c-bg: rgba(38, 39, 45, .7);
+
+    --accent: #4da3ff;
+    --accent-strong: #70b4ff;
+    --accent-solid: #1466d8;
+    --accent-solid-hover: #0f58c0;
+    --accent-soft: rgba(77, 163, 255, .15);
+    --accent-ring: rgba(77, 163, 255, .48);
+
+    --ghost-bg: rgba(255, 255, 255, .07);
+    --ghost-hover: rgba(255, 255, 255, .12);
+    --btn-ink: #f1f1f5;
+    --chip-bg: rgba(255, 255, 255, .08);
+    --inset-bg: rgba(255, 255, 255, .045);
+    --muted-line: rgba(255, 255, 255, .09);
+    --warn: #ffb340;
+    --warn-bg: rgba(255, 159, 10, .15);
+    --danger: #ff6961;
+    --danger-bg: rgba(255, 69, 58, .15);
+    --tooltip-bg: rgba(245, 245, 248, .95);
+    --tooltip-ink: #17171a;
+
+    --seg-bg: rgba(255, 255, 255, .06);
+    --seg-active: rgba(255, 255, 255, .14);
+    --seg-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+
+    --page-glow-1: rgba(255, 170, 70, .09);
+    --page-glow-2: rgba(80, 150, 255, .1);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--font);
+    background: var(--page-bg);
+    color: var(--page-ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    transition: background .3s ease, color .3s ease;
+  }
+
+  button { font-family: inherit; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .page {
+    min-height: 100vh;
+    position: relative;
+    isolation: isolate;
+    padding-bottom: 36px;
+  }
+  .page::before,
+  .page::after {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    width: 560px;
+    height: 560px;
+    border-radius: 50%;
+    filter: blur(90px);
+    pointer-events: none;
+    opacity: .9;
+  }
+  .page::before { background: var(--page-glow-1); top: -220px; left: -160px; }
+  .page::after { background: var(--page-glow-2); top: -180px; right: -200px; }
+
+  /* ---------- Top bar ---------- */
+  .topbar {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 26px 28px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-ic {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: linear-gradient(145deg, var(--amber-1), var(--amber-2));
+    color: var(--amber-ink);
+    display: grid; place-items: center;
+    box-shadow: 0 9px 22px rgba(190, 120, 20, .28), inset 0 1px 0 rgba(255, 255, 255, .55);
+    flex: none;
+  }
+  .brand-ic svg { width: 24px; height: 24px; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.015em; }
+  .brand p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .control-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--muted);
+    margin-right: 2px;
+  }
+  .tool-group { display: flex; align-items: center; gap: 7px; }
+  .seg {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--seg-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--seg-shadow);
+  }
+  .seg button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+    white-space: nowrap;
+  }
+  .seg button:hover { color: var(--ink-2); }
+  .seg button.active {
+    background: var(--seg-active);
+    color: var(--page-ink);
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+  }
+
+  /* ---------- Grid / option cards ---------- */
+  .grid {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 0 28px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+    align-items: stretch;
+  }
+  .option {
+    display: flex;
+    flex-direction: column;
+    padding: 15px;
+    border-radius: 20px;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    box-shadow: var(--card-shadow);
+    -webkit-backdrop-filter: blur(22px) saturate(1.3);
+    backdrop-filter: blur(22px) saturate(1.3);
+    transition: background .3s ease, border-color .3s ease;
+  }
+  .option-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+  .letter {
+    width: 28px; height: 28px; border-radius: 9px;
+    display: grid; place-items: center;
+    background: var(--page-ink);
+    color: var(--page-bg);
+    font-size: 12px; font-weight: 700;
+    flex: none;
+    box-shadow: 0 2px 7px rgba(0, 0, 0, .15);
+  }
+  .option-head h2 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 650;
+    letter-spacing: -.01em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .option-head p {
+    margin: 4px 0 0;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .rec {
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--amber-ink);
+    background: linear-gradient(145deg, var(--amber-1), var(--amber-2));
+    padding: 2px 7px;
+    border-radius: 999px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
+  }
+
+  /* ---------- Scene / fake file panel ---------- */
+  .scene {
+    position: relative;
+    border-radius: 16px;
+    padding: 18px 14px 22px;
+    min-height: 344px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden;
+    background: var(--scene-bg);
+    border: 1px solid var(--scene-border);
+    transition: background .3s ease, border-color .3s ease;
+  }
+  .scene::before,
+  .scene::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(16px);
+    pointer-events: none;
+  }
+  .scene::before { width: 210px; height: 210px; left: -70px; top: -80px; background: var(--blob-1); }
+  .scene::after { width: 220px; height: 220px; right: -80px; top: -70px; background: var(--blob-2); }
+
+  .file-panel {
+    position: relative;
+    z-index: 1;
+    width: min(100%, 396px);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .17), 0 2px 6px rgba(0, 0, 0, .07);
+    -webkit-backdrop-filter: blur(18px) saturate(1.3);
+    backdrop-filter: blur(18px) saturate(1.3);
+    color: var(--page-ink);
+    flex: none;
+    transition: background .3s ease, border-color .3s ease;
+  }
+  .fp-bar {
+    height: 29px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    background: var(--panel-bar);
+    border-bottom: 1px solid var(--muted-line);
+  }
+  .traffic { display: flex; gap: 5px; flex: none; }
+  .traffic i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+  .traffic .red { background: #ff5f57; }
+  .traffic .yellow { background: #febc2e; }
+  .traffic .green { background: #28c840; }
+  .fp-bar-title {
+    flex: 1;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin-right: 34px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fp-content { display: flex; height: 174px; }
+  .fp-side {
+    width: 86px;
+    padding: 9px 7px;
+    border-right: 1px solid var(--muted-line);
+    background: var(--panel-side);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: none;
+  }
+  .fp-side-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .fp-side-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .fp-side-item svg { width: 11px; height: 11px; flex: none; }
+  .fp-main {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 9px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .fp-top { display: flex; align-items: center; gap: 8px; }
+  .fp-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .fp-crumbs span {
+    background: var(--chip-bg);
+    padding: 2px 6px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+  .fp-crumbs i { font-style: normal; color: var(--muted); padding: 0 1px; }
+  .fp-search {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--chip-bg);
+    color: var(--ink-2);
+    font-size: 11px;
+    flex: none;
+  }
+  .fp-search svg { width: 9px; height: 9px; }
+  .fp-rows { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+  .fp-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 25px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .fp-row:first-child { background: var(--panel-selected); color: var(--page-ink); font-weight: 500; }
+  .fp-folder-ic { display: flex; color: #e59a17; }
+  .fp-folder-ic svg { width: 13px; height: 13px; }
+  .fp-doc-ic { display: flex; color: var(--muted); }
+  .fp-doc-ic svg { width: 12px; height: 12px; }
+  .fp-footer { display: flex; justify-content: flex-end; gap: 6px; }
+  .fp-btn {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--chip-bg);
+    color: var(--ink-2);
+  }
+  .fp-btn.primary { background: var(--accent-solid); color: #fff; }
+
+  .prompt-slot {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    margin-top: -12px;
+  }
+
+  /* ---------- Shared prompt & buttons ---------- */
+  .prompt {
+    width: 100%;
+    color: var(--page-ink);
+    background: var(--prompt-bg);
+    border: 1px solid var(--prompt-border);
+    box-shadow: var(--prompt-shadow);
+    -webkit-backdrop-filter: blur(30px) saturate(1.55);
+    backdrop-filter: blur(30px) saturate(1.55);
+    transition: background .3s ease, border-color .3s ease, border-radius .2s ease;
+  }
+  .icon-tile {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, var(--amber-1), var(--amber-2));
+    color: var(--amber-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 2px 6px rgba(160, 95, 0, .22);
+    flex: none;
+  }
+  .icon-tile svg { width: 20px; height: 20px; }
+  .icon-tile.sm { width: 30px; height: 30px; border-radius: 8px; }
+  .icon-tile.sm svg { width: 17px; height: 17px; }
+  .icon-tile.lg { width: 42px; height: 42px; border-radius: 12px; }
+  .icon-tile.lg svg { width: 24px; height: 24px; }
+
+  .actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .btn {
+    appearance: none;
+    border: 0;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease, transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+  }
+  .btn svg { width: 12px; height: 12px; flex: none; }
+  .btn.primary {
+    background: var(--accent-solid);
+    color: #fff;
+    box-shadow: 0 2px 7px rgba(10, 124, 255, .3), inset 0 1px 0 rgba(255, 255, 255, .24);
+  }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-solid-hover); transform: translateY(-1px); }
+  .btn.ghost { background: var(--ghost-bg); color: var(--btn-ink); }
+  .btn.ghost:hover:not(:disabled) { background: var(--ghost-hover); }
+  .btn:disabled { cursor: default; }
+  .btn.primary:disabled { background: var(--chip-bg); color: var(--muted); box-shadow: none; }
+  .btn.ghost:disabled { opacity: .45; }
+  .btn.sm { height: 26px; padding: 0 10px; font-size: 11.5px; }
+
+  .meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .meta svg { width: 12px; height: 12px; flex: none; }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 550;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status svg { width: 13px; height: 13px; flex: none; }
+  .status.warn { color: var(--warn); }
+  .status.danger { color: var(--danger); }
+  .status.loading { color: var(--accent); }
+  .spinner {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    border: 1.6px solid currentColor;
+    border-right-color: transparent;
+    animation: spin .8s linear infinite;
+    flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .count-pill {
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: 999px;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .path-mono { font-family: var(--mono); }
+
+  /* Target list rows shared */
+  .target-list {
+    margin-top: 10px;
+    padding: 4px;
+    border-radius: 11px;
+    background: var(--inset-bg);
+    border: 1px solid var(--muted-line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .target-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 8px;
+    min-height: 40px;
+    border-radius: 8px;
+    transition: background .15s ease;
+  }
+  .target-row.selected {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent-ring);
+  }
+  .row-icon {
+    width: 24px; height: 24px;
+    border-radius: 6px;
+    display: grid; place-items: center;
+    background: var(--chip-bg);
+    color: var(--muted);
+    flex: none;
+  }
+  .row-icon svg { width: 14px; height: 14px; }
+  .target-row.selected .row-icon { background: var(--accent-solid); color: #fff; }
+  .row-copy { flex: 1; min-width: 0; }
+  .row-name { font-size: 12px; font-weight: 600; line-height: 1.3; letter-spacing: -.005em; }
+  .row-path {
+    margin-top: 1px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-badge {
+    flex: none;
+    font-size: 11px;
+    font-weight: 550;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--chip-bg);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .row-badge.warn { color: var(--warn); background: var(--warn-bg); }
+  .row-check {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--accent-solid);
+    color: #fff;
+    flex: none;
+    box-shadow: 0 2px 5px rgba(10, 124, 255, .3);
+  }
+  .row-check svg { width: 10px; height: 10px; }
+
+  /* ---------- Option A: refined two-line card ---------- */
+  .prompt-a {
+    max-width: 392px;
+    border-radius: 16px;
+    padding: 14px 14px 12px;
+  }
+  .pa-main { display: flex; align-items: flex-start; gap: 11px; }
+  .pa-copy { flex: 1; min-width: 0; }
+  .pa-title {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    line-height: 1.35;
+  }
+  .pa-path {
+    margin-top: 3px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: help;
+  }
+  .pa-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--muted-line);
+  }
+  .pa-head { display: flex; align-items: center; gap: 10px; }
+  .pa-head-copy { flex: 1; min-width: 0; }
+  .pa-head-copy .pa-path { margin-top: 2px; }
+
+  /* ---------- Option B: minimal approval pill ---------- */
+  .prompt-b {
+    max-width: 382px;
+    border-radius: 999px;
+    padding: 8px 9px;
+  }
+  .prompt-b.is-expanded { border-radius: 18px; padding: 10px; }
+  .pb-main { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .pb-hover { position: relative; flex: 1; min-width: 0; display: flex; }
+  .pb-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: -.012em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: help;
+  }
+  .pb-tooltip {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 11px);
+    padding: 6px 9px;
+    border-radius: 8px;
+    background: var(--tooltip-bg);
+    color: var(--tooltip-ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: nowrap;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .24);
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity .15s ease, transform .15s ease;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .pb-hover:hover .pb-tooltip { opacity: 1; transform: translateY(0); }
+  .pb-status-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 8px 4px 1px 39px;
+  }
+  .pb-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 1px 1px 0;
+  }
+  .pb-list { margin-top: 9px; }
+  .pb-list .target-row { padding: 5px 7px; min-height: 35px; }
+  .pb-list .row-icon { width: 22px; height: 22px; border-radius: 6px; }
+  .pb-list .row-icon svg { width: 13px; height: 13px; }
+  .pb-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 9px;
+    padding: 9px 2px 1px;
+    border-top: 1px solid var(--muted-line);
+  }
+
+  /* ---------- Option C: contextual attachment card ---------- */
+  .prompt-c {
+    position: relative;
+    max-width: 414px;
+    border-radius: 20px;
+    padding: 15px 16px 13px;
+    background: var(--prompt-c-bg);
+    box-shadow: 0 22px 52px rgba(29, 25, 18, .24), 0 2px 8px rgba(0, 0, 0, .1), inset 0 1px 0 rgba(255, 255, 255, .16);
+  }
+  html[data-theme="dark"] .prompt-c {
+    box-shadow: 0 26px 60px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .09);
+  }
+  .pc-caret {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px 0 0 0;
+    background: var(--prompt-c-bg);
+    border-left: 1px solid var(--prompt-border);
+    border-top: 1px solid var(--prompt-border);
+    transform: translateX(-50%) rotate(45deg);
+    -webkit-backdrop-filter: blur(28px);
+    backdrop-filter: blur(28px);
+    z-index: -1;
+  }
+  .pc-head { display: flex; align-items: center; gap: 12px; }
+  .pc-title-wrap { min-width: 0; flex: 1; }
+  .pc-kicker {
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: .035em;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .pc-title {
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pc-title.sm { font-size: 15px; }
+  .pc-origin {
+    flex: none;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--chip-bg);
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .pc-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 13px;
+  }
+  .crumb {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.3;
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: var(--chip-bg);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .crumb.active {
+    background: var(--accent-solid);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(10, 124, 255, .28);
+  }
+  .crumb-sep { color: var(--muted); font-size: 11px; padding: 0 1px; }
+  .pc-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .pc-footer .actions { gap: 7px; }
+
+  /* ---------- Specs footer inside cards ---------- */
+  .specs { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
+  .spec {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-2);
+    background: var(--chip-bg);
+    padding: 3px 7px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .spec.dim { color: var(--muted); }
+
+  /* ---------- Page footer ---------- */
+  .foot {
+    max-width: 1500px;
+    margin: 22px auto 0;
+    padding: 0 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .foot strong { color: var(--ink-2); font-weight: 600; }
+
+  @media (max-width: 1160px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 780px) {
+    .grid { grid-template-columns: 1fr; padding: 0 16px; }
+    .topbar { padding: 20px 16px 14px; }
+    .foot { padding: 0 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.25 6.75A2.75 2.75 0 0 1 6 4h3.1c.73 0 1.43.29 1.95.81l.79.79c.23.23.55.36.88.36H18A2.75 2.75 0 0 1 20.75 8.7v8.55A2.75 2.75 0 0 1 18 20H6a2.75 2.75 0 0 1-2.75-2.75V6.75Z"/></svg>
+      </div>
+      <div>
+        <h1>轻跳 Hop · 浮窗确认 UI 方案</h1>
+        <p>三个方向并排对比 · 可切换状态与深浅色查看不同场景</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="tool-group">
+        <span class="control-label">状态</span>
+        <div class="seg" id="stateSeg" role="group" aria-label="场景状态">
+          <button type="button" data-state="single" class="active">单窗口</button>
+          <button type="button" data-state="multi">多窗口</button>
+          <button type="button" data-state="status">状态提示</button>
+          <button type="button" data-state="loading">跳转中</button>
+        </div>
+      </div>
+      <div class="tool-group">
+        <span class="control-label">外观</span>
+        <div class="seg" id="themeSeg" role="group" aria-label="外观">
+          <button type="button" data-theme="light" class="active">浅色</button>
+          <button type="button" data-theme="dark">深色</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="grid" id="grid"></main>
+
+  <footer class="foot">
+    <div>静态视觉示意（1× 逻辑像素近似值）· 实际实现保留非激活浮窗、贴近原文件面板下方定位</div>
+    <div><strong>轻跳 Hop</strong> · 浮窗确认 UI 方向对比</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const ICONS = {
+    folder: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.25 6.75A2.75 2.75 0 0 1 6 4h3.1c.73 0 1.43.29 1.95.81l.79.79c.23.23.55.36.88.36H18A2.75 2.75 0 0 1 20.75 8.7v8.55A2.75 2.75 0 0 1 18 20H6a2.75 2.75 0 0 1-2.75-2.75V6.75Z"/></svg>',
+    doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3.5h7.2L18.5 8.8v11.7H6V3.5Z" stroke-linejoin="round"/><path d="M13 3.8V9h5.2" stroke-linejoin="round"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="m12.5 6.5 5.5 5.5-5.5 5.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.8a9.2 9.2 0 1 0 0 18.4 9.2 9.2 0 0 0 0-18.4Zm0 4.2a1.05 1.05 0 0 1 1.05 1.05v4.9a1.05 1.05 0 1 1-2.1 0v-4.9A1.05 1.05 0 0 1 12 7Zm0 9.1a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4Z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.5V12l3 1.8"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6"/><path d="m15.4 15.4 4.2 4.2"/></svg>',
+    apps: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
+    desktop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="4" y="5" width="16" height="10.5" rx="1.6"/><path d="M9 19h6M12 15.5V19" stroke-linecap="round"/></svg>',
+    docSide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M6.5 4.5h7l4 4v11h-11v-15Z" stroke-linejoin="round"/><path d="M13 4.8v4.2h4.2" stroke-linejoin="round"/></svg>'
+  };
+
+  const FULL_PATH = '/Users/edward/Documents/TraeProjects/AllenExplorer/hop/PanelHelper/build';
+  const TARGETS = [
+    { name: 'build', path: '~/Documents/…/hop/PanelHelper/build', selected: true },
+    { name: 'PanelHelper', path: '~/Documents/…/hop/PanelHelper', badge: '当前目录', badgeKind: 'warn' },
+    { name: 'hop', path: '~/Documents/…/hop' }
+  ];
+
+  function filePanel() {
+    return `
+      <div class="file-panel" aria-hidden="true">
+        <div class="fp-bar">
+          <div class="traffic"><i class="red"></i><i class="yellow"></i><i class="green"></i></div>
+          <div class="fp-bar-title">打开文件</div>
+        </div>
+        <div class="fp-content">
+          <div class="fp-side">
+            <div class="fp-side-item active">${ICONS.clock}最近使用</div>
+            <div class="fp-side-item">${ICONS.apps}应用程序</div>
+            <div class="fp-side-item">${ICONS.desktop}桌面</div>
+            <div class="fp-side-item">${ICONS.docSide}文稿</div>
+          </div>
+          <div class="fp-main">
+            <div class="fp-top">
+              <div class="fp-crumbs"><span>hop</span><i>›</i><span>PanelHelper</span></div>
+              <div class="fp-search">${ICONS.search}搜索</div>
+            </div>
+            <div class="fp-rows">
+              <div class="fp-row"><span class="fp-folder-ic">${ICONS.folder}</span><span>build</span></div>
+              <div class="fp-row"><span class="fp-folder-ic">${ICONS.folder}</span><span>Sources</span></div>
+              <div class="fp-row"><span class="fp-doc-ic">${ICONS.doc}</span><span>README.md</span></div>
+            </div>
+            <div class="fp-footer">
+              <span class="fp-btn">取消</span>
+              <span class="fp-btn primary">打开</span>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function pathMarkup(path) {
+    return path
+      .replace(/^~/, '<span class="path-ellipsis">~</span>')
+      .replace(/…/g, '<span class="path-ellipsis">…</span>');
+  }
+
+  function actions(state, primaryLabel, includeArrow) {
+    const canConfirm = state === 'single' || state === 'multi';
+    const canDismiss = state !== 'loading';
+    const ghostLabel = state === 'status' ? '关闭' : '不跳转';
+    const arrow = includeArrow ? ICONS.arrow : '';
+    return `
+      <div class="actions">
+        <button class="btn ghost" type="button" ${canDismiss ? '' : 'disabled'}>${ghostLabel}</button>
+        <button class="btn primary" type="button" ${canConfirm ? '' : 'disabled'}>${arrow}${primaryLabel}</button>
+      </div>`;
+  }
+
+  function statusBlock(state, normalMarkup) {
+    if (state === 'status') {
+      return `<div class="status warn">${ICONS.warn}<span>目录为空，暂不支持跳转</span></div>`;
+    }
+    if (state === 'loading') {
+      return `<div class="status loading"><span class="spinner"></span><span>跳转中…</span></div>`;
+    }
+    return normalMarkup;
+  }
+
+  function targetRow(target, compact) {
+    const badge = target.badge
+      ? `<span class="row-badge ${target.badgeKind || ''}">${target.badge}</span>`
+      : '';
+    const trailing = target.selected
+      ? `<span class="row-check">${ICONS.check}</span>`
+      : badge;
+    const extraBadge = target.selected && badge ? badge : '';
+    return `
+      <div class="target-row ${target.selected ? 'selected' : ''}">
+        <span class="row-icon">${ICONS.folder}</span>
+        <div class="row-copy">
+          <div class="row-name">${target.name}</div>
+          <div class="row-path">${pathMarkup(target.path)}</div>
+        </div>
+        ${extraBadge}
+        ${trailing}
+      </div>`;
+  }
+
+  function normalMeta(includeClock) {
+    return `<div class="meta">${includeClock ? ICONS.clock : ''}<span>最近访问</span></div>`;
+  }
+
+  /* ---------- A: refined two-line card ---------- */
+  function renderPromptA(state) {
+    if (state === 'multi') {
+      return `
+        <div class="prompt prompt-a">
+          <div class="pa-head">
+            <div class="icon-tile sm">${ICONS.folder}</div>
+            <div class="pa-head-copy">
+              <div class="pa-title">跳转到哪个文件夹？</div>
+              <div class="pa-path">Finder 打开了 3 个窗口</div>
+            </div>
+            <span class="count-pill">3</span>
+          </div>
+          <div class="target-list">${TARGETS.map(t => targetRow(t)).join('')}</div>
+          <div class="pa-footer">
+            <div class="meta"><span>已选中「build」</span></div>
+            ${actions(state, '跳转', true)}
+          </div>
+        </div>`;
+    }
+    return `
+      <div class="prompt prompt-a">
+        <div class="pa-main">
+          <div class="icon-tile">${ICONS.folder}</div>
+          <div class="pa-copy">
+            <div class="pa-title">跳转到「build」？</div>
+            <div class="pa-path" title="${FULL_PATH}">${pathMarkup('~/Documents/…/hop/PanelHelper/build')}</div>
+          </div>
+        </div>
+        <div class="pa-footer">
+          ${statusBlock(state, normalMeta(true))}
+          ${actions(state, '跳转', true)}
+        </div>
+      </div>`;
+  }
+
+  /* ---------- B: minimal approval pill ---------- */
+  function renderPromptB(state) {
+    if (state === 'multi') {
+      return `
+        <div class="prompt prompt-b is-expanded">
+          <div class="pb-head">
+            <div class="icon-tile sm">${ICONS.folder}</div>
+            <div class="pb-title" style="flex:1;cursor:default;">跳转到哪个文件夹？</div>
+            <span class="count-pill">3</span>
+          </div>
+          <div class="target-list pb-list">${TARGETS.map(t => targetRow(t, true)).join('')}</div>
+          <div class="pb-footer">
+            <div class="meta"><span>已选中「build」</span></div>
+            ${actions(state, '跳转', false)}
+          </div>
+        </div>`;
+    }
+    const isExpanded = state === 'status' || state === 'loading';
+    const statusRow = state === 'status'
+      ? `<div class="pb-status-row"><div class="status warn">${ICONS.warn}<span>目录为空，暂不支持跳转</span></div></div>`
+      : state === 'loading'
+        ? `<div class="pb-status-row"><div class="status loading"><span class="spinner"></span><span>跳转中…</span></div></div>`
+        : '';
+    return `
+      <div class="prompt prompt-b ${isExpanded ? 'is-expanded' : ''}">
+        <div class="pb-main">
+          <div class="icon-tile sm">${ICONS.folder}</div>
+          <div class="pb-hover">
+            <div class="pb-title">跳转到 build？</div>
+            <div class="pb-tooltip">${pathMarkup('~/Documents/…/hop/PanelHelper/build')}</div>
+          </div>
+          ${actions(state, '跳转', false)}
+        </div>
+        ${statusRow}
+      </div>`;
+  }
+
+  /* ---------- C: contextual attachment card ---------- */
+  function renderPromptC(state) {
+    if (state === 'multi') {
+      return `
+        <div class="prompt prompt-c">
+          <div class="pc-caret"></div>
+          <div class="pc-head">
+            <div class="icon-tile">${ICONS.folder}</div>
+            <div class="pc-title-wrap">
+              <div class="pc-kicker">3 个 FINDER 窗口</div>
+              <div class="pc-title sm">选择要跳转的文件夹</div>
+            </div>
+            <span class="pc-origin">单选</span>
+          </div>
+          <div class="target-list">${TARGETS.map(t => targetRow(t)).join('')}</div>
+          <div class="pc-footer">
+            <div class="meta"><span>已选中「build」</span></div>
+            ${actions(state, '跳转到这里', true)}
+          </div>
+        </div>`;
+    }
+    const crumbs = [
+      ['~'], ['Documents'], ['…'], ['hop'], ['PanelHelper'], ['build', true]
+    ].map(([text, active], i) => {
+      const sep = i > 0 ? '<span class="crumb-sep">›</span>' : '';
+      return `${sep}<span class="crumb ${active ? 'active' : ''}">${text}</span>`;
+    }).join('');
+    return `
+      <div class="prompt prompt-c">
+        <div class="pc-caret"></div>
+        <div class="pc-head">
+          <div class="icon-tile lg">${ICONS.folder}</div>
+          <div class="pc-title-wrap">
+            <div class="pc-kicker">最近访问的文件夹</div>
+            <div class="pc-title">build</div>
+          </div>
+          <span class="pc-origin">Finder</span>
+        </div>
+        <div class="pc-crumbs" title="${FULL_PATH}">${crumbs}</div>
+        <div class="pc-footer">
+          ${statusBlock(state, `<div class="meta"><span>来自 Finder 最近窗口</span></div>`)}
+          ${actions(state, '跳转到这里', true)}
+        </div>
+      </div>`;
+  }
+
+  const OPTIONS = [
+    {
+      id: 'A',
+      title: '精致双行卡片',
+      badge: '<span class="rec">推荐</span>',
+      desc: '文件夹名当标题、路径清晰可读；主操作用实心胶囊，状态独立成行；多窗口自然展开列表。',
+      specs: ['单窗口约 392 × 104', '文件夹名 + ~ 路径', '主次按钮', '多窗口列表'],
+      render: renderPromptA
+    },
+    {
+      id: 'B',
+      title: '极简审批胶囊',
+      badge: '',
+      desc: '一条紧凑胶囊完成决策，路径收进悬停提示；多窗口或状态提示时才展开。最轻、最不打扰。',
+      specs: ['单窗口约 382 × 46', '单行胶囊', '路径悬停显示', '最轻量'],
+      render: renderPromptB
+    },
+    {
+      id: 'C',
+      title: '上下文附件卡',
+      badge: '',
+      desc: '更大的玻璃卡与面包屑路径，用文件夹名和路径层级建立上下文感；空间占用也更大。',
+      specs: ['单窗口约 414 × 148', '面包屑路径', '玻璃卡片', '上下文感最强'],
+      render: renderPromptC
+    }
+  ];
+
+  const params = new URLSearchParams(location.search);
+  const ALLOWED_STATES = ['single', 'multi', 'status', 'loading'];
+  let currentState = ALLOWED_STATES.includes(params.get('state')) ? params.get('state') : 'single';
+  let currentTheme = params.get('theme') === 'dark' ? 'dark' : 'light';
+
+  const grid = document.getElementById('grid');
+
+  function buildGrid() {
+    grid.innerHTML = OPTIONS.map(option => `
+      <section class="option" data-option="${option.id}">
+        <div class="option-head">
+          <div class="letter">${option.id}</div>
+          <div>
+            <h2>${option.title} ${option.badge}</h2>
+            <p>${option.desc}</p>
+          </div>
+        </div>
+        <div class="scene">
+          ${filePanel()}
+          <div class="prompt-slot" data-prompt="${option.id}"></div>
+        </div>
+        <div class="specs">${option.specs.map(s => `<span class="spec">${s}</span>`).join('')}</div>
+      </section>
+    `).join('');
+  }
+
+  function updatePrompts() {
+    document.documentElement.dataset.state = currentState;
+    document.documentElement.dataset.theme = currentTheme;
+    for (const option of OPTIONS) {
+      const slot = document.querySelector(`[data-prompt="${option.id}"]`);
+      if (slot) slot.innerHTML = option.render(currentState);
+    }
+    document.querySelectorAll('#stateSeg button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.state === currentState);
+      btn.setAttribute('aria-pressed', btn.dataset.state === currentState ? 'true' : 'false');
+    });
+    document.querySelectorAll('#themeSeg button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.theme === currentTheme);
+      btn.setAttribute('aria-pressed', btn.dataset.theme === currentTheme ? 'true' : 'false');
+    });
+  }
+
+  document.getElementById('stateSeg').addEventListener('click', event => {
+    const btn = event.target.closest('button[data-state]');
+    if (!btn) return;
+    currentState = btn.dataset.state;
+    updatePrompts();
+  });
+  document.getElementById('themeSeg').addEventListener('click', event => {
+    const btn = event.target.closest('button[data-theme]');
+    if (!btn) return;
+    currentTheme = btn.dataset.theme;
+    updatePrompts();
+  });
+
+  buildGrid();
+  updatePrompts();
+})();
+</script>
+</body>
+</html>

@@ -540,6 +540,7 @@ private final class FloatingPillButton: NSButton {
         layer?.cornerRadius = 14
         layer?.masksToBounds = true
         imagePosition = symbolName == nil ? .noImage : .imageTrailing
+        imageHugsTitle = true
         imageScaling = .scaleProportionallyDown
         if let symbolName {
             let configuration = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)

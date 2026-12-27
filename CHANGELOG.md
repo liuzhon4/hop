@@ -5,6 +5,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.2] - 2026-12-27
+
+### 修复
+
+- 修复浮窗主按钮“跳转 →”的文字与箭头被分开定位、间距过大且箭头靠边的问题：设置 `imageHugsTitle = true`，让标题与箭头作为整体居中。
+
 ## [0.5.1] - 2026-12-26
 
 ### 变更

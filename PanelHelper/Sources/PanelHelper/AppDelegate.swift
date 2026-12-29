@@ -303,9 +303,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .blockedAlreadyAtTarget:
             failureMessageByToken[token] = "已在该目录"
             logger.log("prompt_blocked", detail: "reason=already_at_target")
-        case .blockedEmptyFolder:
-            failureMessageByToken[token] = "目录为空，暂不支持跳转"
-            logger.log("prompt_blocked", detail: "reason=folder_empty")
         case .blockedPermission:
             logger.log("prompt_blocked", detail: "reason=permission")
         case .blockedNoFolder, .blockedNoPanel, .ignoredAlreadyNavigating:

@@ -42,8 +42,12 @@ public enum FolderInspector {
               isDirectory.boolValue else {
             return .missing
         }
-        let items = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
-        return items.isEmpty ? .empty : .ok
+        do {
+            let items = try FileManager.default.contentsOfDirectory(atPath: url.path)
+            return items.isEmpty ? .empty : .ok
+        } catch {
+            return .missing
+        }
     }
 }
 
@@ -105,8 +109,8 @@ public enum FloatingContentBuilder {
             canLocate = false
             canCopy = false
         } else if folderCheck == .empty {
-            status = "目录为空，暂不支持自动定位"
-            canLocate = false
+            status = "目录为空，仍可跳转"
+            canLocate = true
             canCopy = true
         } else if canonical(observation.directory.directoryPath) == canonical(folderURL?.path) {
             status = "已在该目录"

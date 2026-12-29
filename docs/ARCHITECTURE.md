@@ -103,7 +103,8 @@ Two executables live alongside the library:
 2. `ConfirmPromptBuilder` computes the floating prompt from the observation,
    candidate targets (each ready / empty / already at the panel directory),
    selected target, Accessibility trust, navigation state, and per-token state
-   (consumed / resolved / dismissed candidate signature / last failure).
+   (consumed / resolved / dismissed candidate signature / last failure). Empty
+   directories remain confirmable; missing directories are still rejected.
 3. `FloatingPanelController` shows **“是否跳转到最近访问的路径？”** with the
    selected path, or a selectable list when more than one Finder window
    resolves. Clicking a row selects that target without activating Hop.
@@ -123,7 +124,7 @@ Two executables live alongside the library:
      4. post `Return` down/up under the lease, verify the panel directory now
         matches the target, and record the token as consumed.
 4. The prompt refreshes with the outcome message (success or a fail-closed
-   reason such as “已在该目录” / “目录为空，暂不支持跳转” / “定位未执行”).
+   reason such as “已在该目录” / “定位未执行”).
 
 ## Safety invariants
 

@@ -466,7 +466,7 @@ def run_app(app, bundle, pool, launch_fn):
         if not hide_ok:
             return False, summary
 
-        # Hot reload + empty folder unsupported state (only once for textedit)
+        # Hot reload + empty folder confirmable state (only once for textedit)
         if app == "textedit":
             empty_dir = Path(tempfile.mkdtemp(prefix="r2p1-empty-"))
             try:
@@ -474,13 +474,13 @@ def run_app(app, bundle, pool, launch_fn):
                 empty_state = wait_state(
                     state_file,
                     lambda s: canonical(s.get("folderPath")) == canonical(empty_dir)
-                        and s.get("statusText") == "目录为空，暂不支持自动定位",
+                        and s.get("statusText") == "目录为空，仍可跳转",
                     timeout=4.0,
                 )
                 empty_checks = {
                     "settings_reloaded": canonical((empty_state or {}).get("folderPath")) == canonical(empty_dir),
-                    "empty_status": (empty_state or {}).get("statusText") == "目录为空，暂不支持自动定位",
-                    "empty_cannot_locate": (empty_state or {}).get("canLocate") is False,
+                    "empty_status": (empty_state or {}).get("statusText") == "目录为空，仍可跳转",
+                    "empty_can_locate": (empty_state or {}).get("canLocate") is True,
                     "empty_can_copy": (empty_state or {}).get("floatingVisible") is True and bool((empty_state or {}).get("copyButtonFrameTopLeft")),
                 }
                 empty_ok = check_all(empty_checks, f"{app} empty-folder UX + settings reload")

@@ -58,7 +58,6 @@ public enum NavigationClickResult: Equatable {
              (.blockedNoPanel, .blockedNoPanel),
              (.blockedPermission, .blockedPermission),
              (.blockedNoFolder, .blockedNoFolder),
-             (.blockedEmptyFolder, .blockedEmptyFolder),
              (.blockedAlreadyAtTarget, .blockedAlreadyAtTarget),
              (.blockedTokenConsumed, .blockedTokenConsumed):
             return true
@@ -81,7 +80,6 @@ public enum NavigationClickResult: Equatable {
     case blockedNoPanel
     case blockedPermission
     case blockedNoFolder
-    case blockedEmptyFolder
     case blockedAlreadyAtTarget
     case blockedTokenConsumed
     case completed(NavigationOutcome)
@@ -94,8 +92,6 @@ public enum NavigationClickResult: Equatable {
             return "需要辅助功能权限"
         case .blockedNoFolder:
             return "请先选择当前目录"
-        case .blockedEmptyFolder:
-            return "目录为空，暂不支持自动定位"
         case .blockedAlreadyAtTarget:
             return "已在该目录"
         case .blockedTokenConsumed:
@@ -177,13 +173,7 @@ public final class NavigationCoordinator {
             logger?.log("locate_blocked", detail: "reason=folder_missing")
             onStateChange?()
             return result
-        case .empty:
-            let result = NavigationClickResult.blockedEmptyFolder
-            lastOutcomeMessage = result.message
-            logger?.log("locate_blocked", detail: "reason=folder_empty")
-            onStateChange?()
-            return result
-        case .ok:
+        case .empty, .ok:
             break
         }
         if canonical(observation.directory.directoryPath) == canonicalFolder.path {

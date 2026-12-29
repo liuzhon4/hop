@@ -90,7 +90,7 @@ The menu bar icon offers four entries: **Accessibility permission**, **Settingsâ
 
 - **Tested with**: TextEdit, Chrome, Safari, Claude, Kimi (Electron; rendered by the system `Open and Save Panel Service`, while the host app exposes a standard AX panel proxy).
 - **Structure requirements**: a single `AXWindow`/`AXSheet` with identifier `open-panel`; native Cancel/Open button pair; `ListView` rows whose `AXURL` prove a consistent directory; no selected row; the AX panel frame uniquely matches the target app's `CGWindow`; frontmost PID/bundle matches the token.
-- **Not prompted / not navigated**: Save panels, custom file pickers, multiple/truncated panels, unmatched windows or missing directory evidence; empty directories; no Finder window. Already in the target directory or an empty folder â†’ only a status message, and cannot be confirmed.
+- **Not prompted / not navigated**: Save panels, custom file pickers, multiple/truncated panels, unmatched windows or missing directory evidence; missing directories; no Finder window. Empty directories remain confirmable; if you are already in the target directory, only a status message is shown and it cannot be confirmed again.
 
 ## Known limitations
 

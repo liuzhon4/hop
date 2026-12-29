@@ -55,7 +55,6 @@ public enum AutoLocatePolicy {
         guard !attemptedTokenKeys.contains(tokenKey(observation.token)) else { return .skipAlreadyAttempted }
         guard axTrusted else { return .skipPermission }
         guard let folderURL, folderCheck != .missing else { return .skipFolderMissing }
-        guard folderCheck != .empty else { return .skipFolderEmpty }
         let current = observation.directory.directoryPath.map {
             URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path
         }

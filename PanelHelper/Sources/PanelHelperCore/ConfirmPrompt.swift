@@ -152,7 +152,7 @@ public enum ConfirmPromptBuilder {
         }
         switch selected.state {
         case .empty:
-            return visible(status: "目录为空，暂不支持跳转", statusKind: .warning, canConfirm: false, canDismiss: true)
+            return visible(status: "目录为空，仍可跳转", statusKind: .warning, canConfirm: true, canDismiss: true)
         case .alreadyAtTarget:
             return visible(status: "当前已在目标目录", statusKind: .warning, canConfirm: false, canDismiss: true)
         case .ready:

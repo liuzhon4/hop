@@ -244,12 +244,21 @@ enum PanelHelperCoreTests {
 
     static func testFolderInspector() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("helper-folder-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let unreadable = root.appendingPathComponent("unreadable", isDirectory: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: unreadable.path)
+            try? FileManager.default.removeItem(at: root)
+        }
         try expectEqual(FolderInspector.inspect(root), .missing, "missing folder")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try expectEqual(FolderInspector.inspect(root), .empty, "empty folder")
         FileManager.default.createFile(atPath: root.appendingPathComponent("file.txt").path, contents: Data("x".utf8))
         try expectEqual(FolderInspector.inspect(root), .ok, "non-empty folder")
+
+        try FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+        try expectEqual(FolderInspector.inspect(unreadable), .missing, "unreadable folder is not treated as empty")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: unreadable.path)
     }
 
     static func testRedactor() throws {
@@ -330,8 +339,8 @@ enum PanelHelperCoreTests {
         let empty = FloatingContentBuilder.make(
             observation: observation, folderURL: target, folderCheck: .empty, axTrusted: true, isNavigating: false, message: nil
         )
-        try expectEqual(empty.statusText, "目录为空，暂不支持自动定位", "empty folder status")
-        try expect(!empty.canLocate, "empty folder cannot locate")
+        try expectEqual(empty.statusText, "目录为空，仍可跳转", "empty folder status")
+        try expect(empty.canLocate, "empty folder can locate")
         try expect(empty.canCopy, "empty folder can still copy path")
 
         let ready = FloatingContentBuilder.make(
@@ -416,10 +425,21 @@ enum PanelHelperCoreTests {
         try expectEqual(noFolder, .blockedNoFolder, "folder required")
         try expectEqual(executor.calls.count, 0, "no execution without folder")
 
-        let empty = NavigationCoordinator(executor: executor, axTrusted: { _ in true }, folderChecker: { _ in .empty })
+        let emptyExecutor = FakeExecutor()
+        emptyExecutor.outcomes = [outcome(.succeeded, "ok")]
+        let empty = NavigationCoordinator(executor: emptyExecutor, axTrusted: { _ in true }, folderChecker: { _ in .empty })
         let emptyResult = empty.handleLocateClick(observation: observation, folderURL: target)
-        try expectEqual(emptyResult, .blockedEmptyFolder, "empty folder blocked")
-        try expectEqual(executor.calls.count, 0, "no execution for empty folder")
+        guard case .completed(let emptyOutcome) = emptyResult else {
+            throw TestFailure(description: "expected empty folder navigation to complete")
+        }
+        try expectEqual(emptyOutcome.state, .succeeded, "empty folder navigation succeeds")
+        try expectEqual(emptyExecutor.calls.count, 1, "executor called once for empty folder")
+        try expectEqual(emptyExecutor.calls[0].folder.path, target.standardizedFileURL.resolvingSymlinksInPath().path, "empty folder target passed")
+
+        let missing = NavigationCoordinator(executor: executor, axTrusted: { _ in true }, folderChecker: { _ in .missing })
+        let missingResult = missing.handleLocateClick(observation: observation, folderURL: target)
+        try expectEqual(missingResult, .blockedNoFolder, "missing folder still blocked")
+        try expectEqual(executor.calls.count, 0, "no execution for missing folder")
 
         let atTargetObservation = sampleObservation(directoryPath: "/tmp/target")
         let atTarget = NavigationCoordinator(executor: executor, axTrusted: { _ in true }, folderChecker: { _ in .ok })
@@ -526,9 +546,10 @@ enum PanelHelperCoreTests {
         settings.disabledBundleIDs = []
         try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .ok, axTrusted: false, settings: settings, attemptedTokenKeys: []), .skipPermission, "permission skip")
         try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: nil, folderCheck: .missing, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipFolderMissing, "missing folder skip")
-        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .empty, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipFolderEmpty, "empty folder skip")
+        try expectEqual(AutoLocatePolicy.decide(observation: observation, folderURL: folder, folderCheck: .empty, axTrusted: true, settings: settings, attemptedTokenKeys: []), .trigger, "empty folder triggers")
         let atTarget = sampleObservation(directoryPath: "/tmp/target")
         try expectEqual(AutoLocatePolicy.decide(observation: atTarget, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipAlreadyAtTarget, "already at target skip")
+        try expectEqual(AutoLocatePolicy.decide(observation: atTarget, folderURL: folder, folderCheck: .empty, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipAlreadyAtTarget, "empty current folder still skips")
         try expectEqual(AutoLocatePolicy.decide(observation: nil, folderURL: folder, folderCheck: .ok, axTrusted: true, settings: settings, attemptedTokenKeys: []), .skipNoPanel, "no panel skip")
     }
 
@@ -931,8 +952,8 @@ enum PanelHelperCoreTests {
             axTrusted: true, isNavigating: false, consumedToken: false, resolvedToken: false,
             dismissedTargetsSignature: nil, lastFailureMessage: nil
         )
-        try expect(emptyFirst.visible && !emptyFirst.canConfirm && emptyFirst.canDismiss, "empty selected folder non-actionable")
-        try expectEqual(emptyFirst.statusText, "目录为空，暂不支持跳转", "empty folder status")
+        try expect(emptyFirst.visible && emptyFirst.canConfirm && emptyFirst.canDismiss, "empty selected folder is confirmable")
+        try expectEqual(emptyFirst.statusText, "目录为空，仍可跳转", "empty folder status")
 
         let emptyFirstOtherSelected = ConfirmPromptBuilder.make(
             observation: observation, targets: [target(targetPath, state: .empty), readyOther], selectedPath: otherPath,

@@ -427,7 +427,8 @@ final class UpdateController: NSObject {
         let alert = NSAlert()
         alert.messageText = "发现新版本 v\(release.version)"
         let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        alert.informativeText = notes.isEmpty ? "轻跳 Hop v\(release.version) 已发布。" : String(notes.prefix(300))
+        let summary = ReleaseNotesMarkdown.plainText(from: notes)
+        alert.informativeText = summary.isEmpty ? "轻跳 Hop v\(release.version) 已发布。" : String(summary.prefix(300))
         alert.addButton(withTitle: "下载并安装")
         alert.addButton(withTitle: "稍后")
         if alert.runModal() == .alertFirstButtonReturn {

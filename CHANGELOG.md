@@ -5,6 +5,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 变更
+
+- 更新说明改为原生结构化排版：标题、正文、无序/有序列表、粗体、行内代码、引用、分隔线与代码块不再以 Markdown 原文显示；支持本仓库 HTTPS 链接，其他链接不打开；自动更新提醒弹窗改用纯文本摘要。
+
 ## [0.5.3] - 2026-12-29
 
 ### 变更

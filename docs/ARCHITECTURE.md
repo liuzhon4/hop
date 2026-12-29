@@ -176,7 +176,7 @@ Two executables live alongside the library:
 ## Testing layers
 
 1. **Core unit tests** (fast, no UI):
-   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 44 tests.
+   - `swift run --package-path PanelHelper PanelHelperCoreTests` — 45 tests.
    - `./PanelHelper/scripts/run-update-e2e.sh` — update verification/install
      end-to-end script (temporary fixtures; checks signature/digest failures and
      atomic swap/rollback).

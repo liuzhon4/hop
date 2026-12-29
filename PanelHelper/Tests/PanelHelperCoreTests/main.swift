@@ -195,6 +195,7 @@ enum PanelHelperCoreTests {
             ("semantic version parses and compares", testSemanticVersion),
             ("github release decoder validates metadata", testGitHubReleaseDecoder),
             ("github release asset decoding", testGitHubReleaseAssetDecoding),
+            ("release notes markdown and link policy", testReleaseNotesMarkdown),
             ("payload verifier sha256 and ed25519", testPayloadVerifier),
             ("archive path and app bundle validation", testArchivePathAndBundleValidation),
             ("update state policy and launch presentation", testUpdateStatePolicyAndLaunchPresentation),
@@ -1801,6 +1802,54 @@ enum PanelHelperCoreTests {
         }
         try expect(!fm.fileExists(atPath: cancelPlan.stagingDirectory.path), "staging removed after cancellation")
         try expect(launched.value.isEmpty, "no helper launch after cancellation")
+    }
+
+    static func testReleaseNotesMarkdown() throws {
+        let markdown = #"""
+        # 轻跳 Hop v0.5.4
+
+        支持 **Markdown** 更新说明。
+
+        ## 本版亮点
+        - 标题与粗体
+        - 列表与 `代码`
+
+        1. 下载
+        2. 安装
+
+        > 引用说明
+
+        ```swift
+        let ok = true
+        ```
+        """#
+        let blocks = ReleaseNotesMarkdown.blocks(from: markdown)
+        try expectEqual(blocks, [
+            .heading(level: 1, text: "轻跳 Hop v0.5.4"),
+            .paragraph("支持 **Markdown** 更新说明。"),
+            .heading(level: 2, text: "本版亮点"),
+            .bullet("标题与粗体"),
+            .bullet("列表与 `代码`"),
+            .numbered(index: 1, text: "下载"),
+            .numbered(index: 2, text: "安装"),
+            .quote("引用说明"),
+            .codeBlock("let ok = true")
+        ], "structured markdown blocks")
+
+        let inline = ReleaseNotesMarkdown.inline("支持 **粗体** 与 `代码`")
+        try expectEqual(String(inline.characters), "支持 粗体 与 代码", "inline markup is rendered not shown")
+        let linked = ReleaseNotesMarkdown.inline("[发布说明](https://github.com/liuzhon4/hop/releases)")
+        try expectEqual(String(linked.characters), "发布说明", "link label remains readable")
+        let plain = ReleaseNotesMarkdown.plainText(from: markdown)
+        try expect(plain.contains("支持 粗体") == false, "plain summary preserves content, not this fixture")
+        try expect(plain.contains("支持 Markdown 更新说明"), "plain summary keeps paragraph")
+        try expect(!plain.contains("**") && !plain.contains("`"), "plain summary has no markdown markers")
+
+        try expect(ReleaseNotesLinkPolicy.isAllowed(URL(string: "https://github.com/liuzhon4/hop")!), "repository root allowed")
+        try expect(ReleaseNotesLinkPolicy.isAllowed(URL(string: "https://github.com/liuzhon4/hop/releases/tag/v0.5.4")!), "release link allowed")
+        try expect(!ReleaseNotesLinkPolicy.isAllowed(URL(string: "http://github.com/liuzhon4/hop")!), "http rejected")
+        try expect(!ReleaseNotesLinkPolicy.isAllowed(URL(string: "https://example.com/liuzhon4/hop")!), "other host rejected")
+        try expect(!ReleaseNotesLinkPolicy.isAllowed(URL(string: "https://github.com/other/repo")!), "other repository rejected")
     }
 
     static func testAppSignatureClassification() throws {

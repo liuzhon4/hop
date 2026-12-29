@@ -17,7 +17,7 @@ swift run --package-path PanelHelper PanelHelperCoreTests
 ./PanelHelper/scripts/build.sh
 ```
 
-Expected: `159 tests passed`, `44 tests passed`, `UPDATE E2E OK`, and a
+Expected: `159 tests passed`, `45 tests passed`, `UPDATE E2E OK`, and a
 successful ad-hoc build.
 
 ## 1. Signing assets (one-time local setup)

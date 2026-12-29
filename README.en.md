@@ -137,7 +137,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 ## Development & Testing
 
 ```bash
-# PanelHelper core tests (44 tests)
+# PanelHelper core tests (45 tests)
 swift run --package-path PanelHelper PanelHelperCoreTests
 
 # Update install end-to-end check (temp directory: sign, verify, atomic swap, failure rollback)

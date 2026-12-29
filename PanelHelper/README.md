@@ -7,7 +7,7 @@
 - `Sources/PanelHelper/` — 菜单栏 App 可执行文件（AppKit + SwiftUI，`LSUIElement`，不占 Dock、不抢焦点；含 780×600 侧边栏设置窗口：权限与模式 / 更新 / 关于）
 - `Sources/PanelHelperCore/` — 纯逻辑核心：面板检测（`PanelDetector`）、Finder 目录解析（`FolderSourceResolver`）、浮窗内容（`ConfirmPrompt`）、导航协调（`NavigationCoordinator`）、授权状态（`AccessibilityStatus`）、更新检查（`UpdateChecking`）、更新校验（`UpdateVerification`）、下载（`UpdateDownloading`）、安装器（`UpdateInstaller`）、更新状态机与启动展示策略（`UpdateState`）、设置/日志/状态快照
 - `Sources/UpdateHarness/` — 开发/测试用 CLI（仅校验与启动安装助手，不包含进 `轻跳.app`）
-- `Tests/PanelHelperCoreTests/` — 核心单元测试（44 项）
+- `Tests/PanelHelperCoreTests/` — 核心单元测试（45 项）
 - `Resources/AppIcon.icns`、`design/` — 图标资源与设计稿
 - `scripts/` — 构建脚本、更新签名脚本（`sign-update.sh`）、更新安装 E2E（`run-update-e2e.sh`）、端到端集成脚本与其辅助 Swift 工具
 

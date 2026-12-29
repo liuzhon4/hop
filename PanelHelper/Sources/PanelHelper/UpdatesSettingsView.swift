@@ -1,4 +1,5 @@
 import AppKit
+import AppKit
 import PanelHelperCore
 import SwiftUI
 
@@ -135,11 +136,7 @@ struct UpdatesSettingsView: View {
                 let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !notes.isEmpty {
                     ScrollView {
-                        Text(notes)
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
+                        ReleaseNotesView(markdown: notes)
                     }
                     .frame(maxHeight: 180)
                     .background(

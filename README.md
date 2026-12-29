@@ -134,7 +134,7 @@ hop/
 ## 开发与测试
 
 ```bash
-# PanelHelper 核心测试（44 项）
+# PanelHelper 核心测试（45 项）
 swift run --package-path PanelHelper PanelHelperCoreTests
 
 # 更新安装端到端验证（临时目录内模拟下载/签名/校验/原子替换/失败回滚）
